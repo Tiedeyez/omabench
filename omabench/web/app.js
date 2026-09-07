@@ -247,8 +247,45 @@ function route() {
 }
 function showErr(e) { app.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 
+// -- live Omarchy theme --
+// The palette, the control-state alphas, the corner radius and the type scale
+// all come from the active theme; `omarchy theme set` swaps the files in place,
+// so re-read whenever the tab regains focus and the app repaints with the rest
+// of the desktop. Without Omarchy the endpoint reports unavailable and the
+// stylesheet's own defaults stand.
+let themeSig = "";
+async function applyTheme() {
+  let t;
+  try { t = await api("GET", "/api/theme"); } catch { return; }
+  if (!t.available || !t.css) return;
+  const sig = JSON.stringify(t.css);
+  if (sig === themeSig) return;
+  themeSig = sig;
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(t.css)) root.style.setProperty(k, v);
+  if (t.mode) root.setAttribute("data-theme", t.mode);
+  const tag = $(".tag");
+  if (tag && t.name) tag.title = `Omarchy theme: ${t.name}`;
+}
+
+// Omatree's commit pop — the bar mark does this when you water the tree.
+// Fired on press, so it reads as tactile feedback rather than a late flourish.
+function splash(el) {
+  if (!el) return;
+  el.classList.remove("splash");
+  void el.offsetWidth;
+  el.classList.add("splash");
+}
+document.addEventListener("pointerdown", (e) => {
+  const t = e.target.closest("button.primary, .brand");
+  if (t) splash(t);
+}, { passive: true });
+
 addEventListener("hashchange", route);
+addEventListener("focus", applyTheme);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) applyTheme(); });
 (async () => {
+  await applyTheme();
   try { const meta = await api("GET", "/api/meta"); $("#ver").textContent = "v" + meta.version; } catch {}
   route();
 })();

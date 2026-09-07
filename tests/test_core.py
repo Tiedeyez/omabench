@@ -80,7 +80,31 @@ def run():
     st, _ = handle("DELETE", f"/api/projects/{pid}", {}, None, conn)
     ok(st, conn.execute("SELECT COUNT(*) FROM requirement").fetchone()[0] == 0, "cascade delete")
 
+    theme_tokens()
     print("all core tests passed")
+
+
+def theme_tokens():
+    """The theme reader must not eat `#` inside quoted colour values."""
+    from omabench.integrations import omarchy
+    flat = omarchy._flat_toml(
+        '# a comment line\n'
+        'accent    = "#ffffff"   # trailing comment\n'
+        'mode = "dark"\n'
+        '[controls]\n'
+        'normal-fill-alpha = 0.04\n'
+        'normal-border-width = 1\n'
+    )
+    assert flat["accent"] == "#ffffff", flat
+    assert flat["mode"] == "dark"
+    assert flat["controls.normal-fill-alpha"] == "0.04", flat
+    assert omarchy._hex_to_rgb("#0a0a0a") == "10,10,10"
+    assert omarchy._hex_to_rgb("nope") is None
+    t = omarchy.tokens()
+    assert "available" in t
+    if t["available"]:
+        for required in ("--bg", "--text", "--accent", "--radius", "--font-base"):
+            assert required in t["css"], required
 
 
 if __name__ == "__main__":

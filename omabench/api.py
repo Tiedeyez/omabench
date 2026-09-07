@@ -84,6 +84,10 @@ def _route(method, path, query, body, conn):
         return 200, {"app": "omabench", "version": _version(), "projects":
                      conn.execute("SELECT COUNT(*) FROM project").fetchone()[0]}
 
+    if path == "/api/theme":
+        from .integrations import omarchy
+        return 200, omarchy.tokens()
+
     m = _PATH.match(path)
     if not m:
         raise ApiError(404, f"no route: {path}")
