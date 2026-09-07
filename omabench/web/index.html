@@ -4,7 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Omabench</title>
-<link rel="stylesheet" href="/app.css">
+<base href="/">
+<script>
+  // Runs at "/" locally and behind `tailscale serve --set-path /bench`.
+  // Point <base> at the mount so every relative URL (assets + fetch) resolves
+  // to the right place; the server also tolerates the prefix defensively.
+  (function () {
+    var m = location.pathname.match(/^(\/[^/]+)(\/|$)/);
+    if (m && ["/bench"].indexOf(m[1]) !== -1) document.querySelector("base").href = m[1] + "/";
+  })();
+</script>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header>
@@ -22,6 +32,6 @@
   </div>
 </div>
 
-<script src="/app.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

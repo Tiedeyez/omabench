@@ -1,0 +1,14 @@
+[Unit]
+Description=Omabench — a business analyst's workbench (local web UI + API)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=@PYTHON@ -m omabench serve --host 127.0.0.1 --port @PORT@
+WorkingDirectory=@WORKDIR@
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

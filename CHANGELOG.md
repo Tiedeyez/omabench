@@ -2,6 +2,20 @@
 
 Every release here is a real `git log` you can read yourself.
 
+## Unreleased
+
+- **Tailscale integration** (`omabench tailscale serve|status|off`). Mounts the
+  loopback server on the tailnet at `https://<host>/bench` via
+  `tailscale serve --set-path` — tailnet-only, never Funnel. No-ops with a clear
+  message when the `tailscale` CLI isn't present.
+- **SPA is mount-path-safe.** It sets `<base href>` from `location.pathname` and
+  uses relative URLs, so it works at `/` and at `/bench`. The server also strips
+  a known mount prefix defensively for proxies that don't.
+- **systemd --user service** (`omabench service install|uninstall`, Linux) so the
+  server keeps running across reboots. Optional; the app runs fine started by hand.
+- `omabench/integrations/` holds all of the above — none of it is required to
+  run the core.
+
 ## 0.1.0 — 2026-09-07
 
 First cut. The foundation and the Projects module, working end to end across

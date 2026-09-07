@@ -103,6 +103,44 @@ def cmd_reqs(args):
         print(f"{r['code']}  [{r['priority']:<6}] {r['status']:<11}  {r['title']}")
 
 
+def cmd_tailscale(args):
+    from .integrations import tailscale as ts
+    if args.action == "status":
+        s = ts.status()
+        if not s["available"]:
+            print("tailscale CLI not found — Omabench runs fine without it.")
+            return
+        print(f"tailnet host: {s['dns'] or '(unknown)'}")
+        if s["mounts"]:
+            for path, target in s["mounts"].items():
+                print(f"  {path:<12} -> {target}")
+        else:
+            print("  (no serve mounts)")
+        return
+    if args.action == "serve":
+        r = ts.serve(port=args.port, path=args.path)
+        if not r["ok"]:
+            sys.exit(f"could not serve: {r['reason']}")
+        print(f"Omabench is on your tailnet:\n  {r['url']}")
+        print(f"\nMake sure the server is running:  omabench serve --port {args.port}")
+        return
+    if args.action == "off":
+        r = ts.off(path=args.path)
+        print("removed the mount" if r["ok"] else f"failed: {r['reason']}")
+
+
+def cmd_service(args):
+    from .integrations import service
+    if args.action == "install":
+        r = service.install(port=args.port)
+        if not r["ok"]:
+            sys.exit(r.get("reason") or f"unit state: {r.get('state')}")
+        print(f"installed and started: {r['unit']}\nstate: {r['state']}")
+    else:
+        service.uninstall()
+        print("service removed")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="omabench", description="A business analyst's workbench.")
     p.add_argument("--version", action="version", version=f"omabench {__version__}")
@@ -139,6 +177,17 @@ def build_parser() -> argparse.ArgumentParser:
     rl = sub.add_parser("reqs", help="list requirements for a project")
     rl.add_argument("project")
     rl.set_defaults(func=cmd_reqs)
+
+    t = sub.add_parser("tailscale", help="expose the web UI on your tailnet (tailnet-only)")
+    t.add_argument("action", choices=["serve", "status", "off"])
+    t.add_argument("--port", type=int, default=7790)
+    t.add_argument("--path", default="/bench")
+    t.set_defaults(func=cmd_tailscale)
+
+    sv = sub.add_parser("service", help="install/remove the systemd --user service (Linux)")
+    sv.add_argument("action", choices=["install", "uninstall"])
+    sv.add_argument("--port", type=int, default=7790)
+    sv.set_defaults(func=cmd_service)
 
     return p
 

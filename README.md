@@ -33,6 +33,20 @@ python3 -m omabench project status  acme-portal
 The database lives at `$XDG_DATA_HOME/omabench/omabench.db`
 (`~/.local/share/omabench/omabench.db`), or set `OMABENCH_DB` / `--db`.
 
+## Keep it running / reach it from elsewhere
+
+```sh
+python3 -m omabench service install         # systemd --user unit, survives reboot (Linux)
+python3 -m omabench tailscale serve         # expose on your tailnet at https://<host>/bench
+python3 -m omabench tailscale status        # what's mounted where
+python3 -m omabench tailscale off           # remove the mount
+```
+
+`tailscale serve` is **tailnet-only** (never Funnel) — Omabench has no auth of
+its own, so the tailnet is the boundary. The server still binds loopback;
+Tailscale reverse-proxies to it. The SPA works both at `/` (local) and `/bench`
+(mounted) — it derives its base path at load. Neither integration is required.
+
 ## Status
 
 Early. **Projects + charter + status report** work end to end (UI, CLI, API).

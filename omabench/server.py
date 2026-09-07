@@ -23,6 +23,18 @@ _CT = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf
 _conn = None
 _lock = threading.Lock()
 
+# Tailscale's `--set-path /bench` strips the prefix before proxying, but a
+# different reverse proxy might not — tolerate a leading mount segment so the
+# app works however it's fronted.
+_MOUNTS = ("/bench",)
+
+
+def _strip_mount(path: str) -> str:
+    for m in _MOUNTS:
+        if path == m or path.startswith(m + "/"):
+            return path[len(m):] or "/"
+    return path
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "omabench"
@@ -30,22 +42,26 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def do_GET(self):
+    def _path(self):
         u = urlparse(self.path)
-        if u.path.startswith("/api/"):
+        return u._replace(path=_strip_mount(u.path))
+
+    def do_GET(self):
+        u = self._path()
+        if u.path.startswith("/api/") or u.path == "/api":
             return self._api("GET", u, None)
         self._static(u.path)
 
     def do_POST(self):
-        self._api("POST", urlparse(self.path), self._read_body())
+        self._api("POST", self._path(), self._read_body())
 
     def do_PATCH(self):
-        self._api("PATCH", urlparse(self.path), self._read_body())
+        self._api("PATCH", self._path(), self._read_body())
 
     do_PUT = do_PATCH
 
     def do_DELETE(self):
-        self._api("DELETE", urlparse(self.path), None)
+        self._api("DELETE", self._path(), None)
 
     def _read_body(self):
         n = int(self.headers.get("Content-Length") or 0)

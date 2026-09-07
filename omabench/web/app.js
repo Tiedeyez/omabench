@@ -7,7 +7,9 @@ const h = (html) => { const t = document.createElement("template"); t.innerHTML 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 async function api(method, path, body) {
-  const r = await fetch(path, {
+  // relative so it resolves against <base> ("/" locally, "/bench/" when mounted)
+  const url = path.replace(/^\//, "");
+  const r = await fetch(url, {
     method,
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
