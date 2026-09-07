@@ -8,4 +8,4 @@ On a machine running the Substrate (/srv/omarchy) it also grows optional
 "whole-system" wiring — see omabench.integrations.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

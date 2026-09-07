@@ -61,7 +61,13 @@ RESOURCES: dict[str, tuple[str, tuple[str, ...], str | None, str | None]] = {
     "action_items": ("action_item",
                      ("project_id", "meeting_id", "description", "owner", "due_date", "status"),
                      None, None),
+    "links": ("link",
+              ("project_id", "from_type", "from_id", "to_type", "to_id", "relation"),
+              None, None),
 }
+
+# What may sit at each end of a traceability link.
+LINKABLE = ("requirement", "story", "test_case", "raid", "task", "milestone")
 
 _RAID_PREFIX = {"risk": "RSK", "assumption": "ASM", "issue": "ISS", "decision": "DEC"}
 
@@ -131,9 +137,15 @@ def _route(method, path, query, body, conn):
     if method == "GET":
         return 200, _get(conn, table, rid)
     if method == "POST" and rid is None:
-        return 201, _create(conn, resource, table, cols, prefix, kind_col, body or {})
+        row = _create(conn, resource, table, cols, prefix, kind_col, body or {})
+        if resource == "meetings":
+            _harvest_actions(conn, row)
+        return 201, row
     if method in ("PATCH", "PUT") and rid:
-        return 200, _update(conn, table, cols, rid, body or {})
+        row = _update(conn, table, cols, rid, body or {})
+        if resource == "meetings":
+            _harvest_actions(conn, row)
+        return 200, row
     if method == "DELETE" and rid:
         _delete(conn, table, rid)
         return 200, {"ok": True}
@@ -170,6 +182,10 @@ def _get(conn, table, rid):
 def _create(conn, resource, table, cols, prefix, kind_col, body):
     data = {k: body[k] for k in cols if k in body}
     _require(data, _required_for(resource))
+    if resource == "links":
+        for end in ("from_type", "to_type"):
+            if data.get(end) not in LINKABLE:
+                raise ApiError(422, f"{end} must be one of {', '.join(LINKABLE)}")
     ts = db.now_iso()
     if resource == "projects" and "key" not in data:
         data["key"] = _slug(data.get("name", ""))
@@ -180,8 +196,11 @@ def _create(conn, resource, table, cols, prefix, kind_col, body):
             data["code"] = db.next_code(conn, table, pid, pfx, kind=data.get("kind"))
         else:
             data["code"] = db.next_code(conn, table, pid, prefix)
-    fields = list(data) + ["created_at", "updated_at"]
-    vals = list(data.values()) + [ts, ts]
+    # not every table carries both timestamps (link is create-only)
+    have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+    stamps = [c for c in ("created_at", "updated_at") if c in have]
+    fields = list(data) + stamps
+    vals = list(data.values()) + [ts] * len(stamps)
     ph = ", ".join("?" * len(fields))
     cur = conn.execute(
         f"INSERT INTO {table} ({', '.join(fields)}) VALUES ({ph})", vals)
@@ -192,7 +211,9 @@ def _update(conn, table, cols, rid, body):
     data = {k: body[k] for k in cols if k in body}
     if not data:
         return _get(conn, table, rid)
-    data["updated_at"] = db.now_iso()
+    have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if "updated_at" in have:
+        data["updated_at"] = db.now_iso()
     sets = ", ".join(f"{k} = ?" for k in data)
     conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", list(data.values()) + [rid])
     return _get(conn, table, rid)
@@ -213,9 +234,106 @@ def _project_sub(conn, pid, sub, query):
         return {"kind": "charter", "body_md": reports.charter(conn, pid)}
     if sub == "status":
         return {"kind": "status", "body_md": reports.status_report(conn, pid)}
-    if sub == "register":
-        return {"kind": "register", "body_md": reports.requirements_register(conn, pid)}
+    docs = {
+        "register": reports.requirements_register,
+        "raid_log": reports.raid_log,
+        "stakeholder_register": reports.stakeholder_register,
+        "traceability": reports.traceability_matrix,
+        "brd": reports.brd,
+    }
+    if sub in docs:
+        return {"kind": sub, "body_md": docs[sub](conn, pid)}
+    if sub == "matrix":
+        return _matrix(conn, pid)
     raise ApiError(404, f"project sub-resource: {sub}")
+
+
+def _matrix(conn, pid):
+    """Structured coverage: every requirement with the stories and tests that
+    trace to it. Drives the traceability view; `reports.traceability_matrix`
+    renders the same relationships as a document."""
+    reqs = [dict(r) for r in conn.execute(
+        "SELECT id, code, title, priority, status FROM requirement "
+        "WHERE project_id = ? ORDER BY code", (pid,))]
+    stories = {r["id"]: dict(r) for r in conn.execute(
+        "SELECT id, code, i_want, status FROM story WHERE project_id = ?", (pid,))}
+    tests = {r["id"]: dict(r) for r in conn.execute(
+        "SELECT id, code, title, status FROM test_case WHERE project_id = ?", (pid,))}
+
+    links = conn.execute(
+        "SELECT id, from_type, from_id, to_type, to_id FROM link WHERE project_id = ?",
+        (pid,)).fetchall()
+    by_req: dict[int, dict] = {r["id"]: {"stories": [], "tests": [], "link_ids": []}
+                               for r in reqs}
+    for l in links:
+        # a link is read from either end, so a requirement finds its coverage
+        # however the analyst happened to draw it
+        for near, far_t, far_i in ((l["from_id"], l["to_type"], l["to_id"]),
+                                   (l["to_id"], l["from_type"], l["from_id"])):
+            ends = (l["from_type"], l["to_type"])
+            if "requirement" not in ends or near not in by_req:
+                continue
+            if far_t == "story" and far_i in stories:
+                by_req[near]["stories"].append(stories[far_i])
+                by_req[near]["link_ids"].append(l["id"])
+            elif far_t == "test_case" and far_i in tests:
+                by_req[near]["tests"].append(tests[far_i])
+                by_req[near]["link_ids"].append(l["id"])
+
+    rows = []
+    for r in reqs:
+        cov = by_req[r["id"]]
+        rows.append({**r, "stories": cov["stories"], "tests": cov["tests"],
+                     "covered": bool(cov["stories"]) and bool(cov["tests"])})
+    musts = [r for r in rows if r["priority"] == "must"]
+    return {
+        "requirements": rows,
+        "all_stories": list(stories.values()),
+        "all_tests": list(tests.values()),
+        "coverage": {
+            "total": len(rows),
+            "covered": sum(1 for r in rows if r["covered"]),
+            "must_total": len(musts),
+            "must_covered": sum(1 for r in musts if r["covered"]),
+            "uncovered": [r["code"] for r in rows if not r["covered"]],
+        },
+    }
+
+
+# `ACTION: chase the vendor @rivera due 2026-09-12`
+_ACTION = re.compile(
+    r"^\s*(?:[-*]\s*)?ACTION\s*[:\-]\s*(?P<desc>.+?)"
+    r"(?:\s+@(?P<owner>[\w.\-]+))?"
+    r"(?:\s+due\s+(?P<due>\d{4}-\d{2}-\d{2}))?\s*$",
+    re.IGNORECASE)
+
+
+def _harvest_actions(conn, meeting) -> int:
+    """Turn `ACTION:` lines in a meeting's notes into tracked action items.
+
+    Re-runs safely: an action already recorded for this meeting with the same
+    description is left alone, so editing the notes never duplicates or
+    resurrects one you have since closed.
+    """
+    seen = {r[0] for r in conn.execute(
+        "SELECT description FROM action_item WHERE meeting_id = ?", (meeting["id"],))}
+    made = 0
+    for line in (meeting.get("notes_md") or "").splitlines():
+        m = _ACTION.match(line)
+        if not m:
+            continue
+        desc = m.group("desc").strip()
+        if not desc or desc in seen:
+            continue
+        seen.add(desc)
+        ts = db.now_iso()
+        conn.execute(
+            "INSERT INTO action_item (project_id, meeting_id, description, owner, "
+            "due_date, status, created_at, updated_at) VALUES (?,?,?,?,?,'open',?,?)",
+            (meeting["project_id"], meeting["id"], desc,
+             m.group("owner") or "", m.group("due"), ts, ts))
+        made += 1
+    return made
 
 
 def _spaces(conn):
@@ -260,6 +378,7 @@ _REQUIRED = {
     "tasks": ("project_id", "title"),
     "meetings": ("project_id", "met_on"),
     "action_items": ("project_id", "description"),
+    "links": ("project_id", "from_type", "from_id", "to_type", "to_id"),
 }
 
 

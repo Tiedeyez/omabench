@@ -174,7 +174,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.set_defaults(func=cmd_project_add)
     for name in ("show",):
         x = prs.add_parser(name); x.add_argument("ref"); x.set_defaults(func=cmd_project_show)
-    for name in ("charter", "status", "register"):
+    for name in ("charter", "status", "register", "traceability", "raid_log", "stakeholder_register", "brd"):
         x = prs.add_parser(name, help=f"print the generated {name} (Markdown)")
         x.add_argument("ref")
         x.set_defaults(func=lambda args, _s=name: cmd_project_doc(args, _s))

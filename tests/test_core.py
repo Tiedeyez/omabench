@@ -82,7 +82,73 @@ def run():
 
     theme_tokens()
     spaces_are_contained()
+    traceability()
+    meeting_actions()
     print("all core tests passed")
+
+
+def traceability():
+    """Coverage must read a link from either end, and only count a requirement
+    traced when it has both a story and a test."""
+    conn, _ = fresh()
+    st, p = handle("POST", "/api/projects", {}, {"name": "Trace"}, conn)
+    pid = p["id"]
+    st, r1 = handle("POST", "/api/requirements", {}, {"project_id": pid, "title": "A", "priority": "must"}, conn)
+    st, r2 = handle("POST", "/api/requirements", {}, {"project_id": pid, "title": "B", "priority": "must"}, conn)
+    st, s1 = handle("POST", "/api/stories", {}, {"project_id": pid, "i_want": "a thing"}, conn)
+    st, t1 = handle("POST", "/api/test_cases", {}, {"project_id": pid, "title": "checks A"}, conn)
+
+    # requirement -> story (forward) and test -> requirement (reverse)
+    handle("POST", "/api/links", {}, {"project_id": pid, "from_type": "requirement",
+                                      "from_id": r1["id"], "to_type": "story", "to_id": s1["id"]}, conn)
+    handle("POST", "/api/links", {}, {"project_id": pid, "from_type": "test_case",
+                                      "from_id": t1["id"], "to_type": "requirement", "to_id": r1["id"]}, conn)
+    st, m = handle("GET", f"/api/projects/{pid}/matrix", {}, None, conn)
+    row1 = next(r for r in m["requirements"] if r["id"] == r1["id"])
+    row2 = next(r for r in m["requirements"] if r["id"] == r2["id"])
+    ok(st, row1["covered"] and [s["code"] for s in row1["stories"]] == ["US-001"]
+       and [t["code"] for t in row1["tests"]] == ["TC-001"], "links read from both ends")
+    ok(st, not row2["covered"], "untraced requirement is a gap")
+    ok(st, m["coverage"] == {"total": 2, "covered": 1, "must_total": 2,
+                             "must_covered": 1, "uncovered": ["REQ-002"]}, "coverage counts")
+
+    # a story alone is not coverage
+    handle("POST", "/api/links", {}, {"project_id": pid, "from_type": "requirement",
+                                      "from_id": r2["id"], "to_type": "story", "to_id": s1["id"]}, conn)
+    st, m = handle("GET", f"/api/projects/{pid}/matrix", {}, None, conn)
+    ok(st, not next(r for r in m["requirements"] if r["id"] == r2["id"])["covered"],
+       "story without a test is still a gap")
+
+    st, e = handle("POST", "/api/links", {}, {"project_id": pid, "from_type": "banana",
+                                             "from_id": 1, "to_type": "story", "to_id": s1["id"]}, conn)
+    ok(st, st == 422, "link endpoints are validated")
+
+    st, d = handle("GET", f"/api/projects/{pid}/traceability", {}, None, conn)
+    assert "Traceability Matrix" in d["body_md"] and "REQ-002" in d["body_md"]
+    st, d = handle("GET", f"/api/projects/{pid}/brd", {}, None, conn)
+    assert "Business Requirements Document" in d["body_md"], "BRD assembles"
+
+
+def meeting_actions():
+    """ACTION: lines become tracked items, and re-saving must not duplicate."""
+    conn, _ = fresh()
+    st, p = handle("POST", "/api/projects", {}, {"name": "Meet"}, conn)
+    pid = p["id"]
+    notes = ("Discussed the rollout.\n"
+             "- ACTION: chase the vendor @rivera due 2026-09-12\n"
+             "ACTION: book the UAT room\n"
+             "Just a note, not an action.\n")
+    st, mt = handle("POST", "/api/meetings", {},
+                    {"project_id": pid, "met_on": "2026-09-07", "notes_md": notes}, conn)
+    st, acts = handle("GET", "/api/action_items", {"project_id": str(pid)}, None, conn)
+    ok(st, len(acts) == 2, "two actions harvested")
+    a = next(x for x in acts if "vendor" in x["description"])
+    ok(st, a["owner"] == "rivera" and a["due_date"] == "2026-09-12", "owner and due parsed")
+    assert all("Just a note" not in x["description"] for x in acts)
+
+    handle("PATCH", f"/api/meetings/{mt['id']}", {}, {"notes_md": notes + "ACTION: send the recap\n"}, conn)
+    st, acts = handle("GET", "/api/action_items", {"project_id": str(pid)}, None, conn)
+    ok(st, len(acts) == 3, "editing notes adds only the new action")
 
 
 def spaces_are_contained():

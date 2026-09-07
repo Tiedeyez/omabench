@@ -2,7 +2,30 @@
 
 Every release here is a real `git log` you can read yourself.
 
-## Unreleased
+## 0.2.0 — 2026-09-07
+
+Feature complete: every planned module now works across the UI, the CLI and the
+API, and the generated documents are built from the same rows.
+
+- **Stories and test cases** — the backlog and the verification side.
+- **Traceability** — a typed `link` between any two records is the spine. The
+  coverage matrix reads a link from *either* end, so a requirement finds its
+  stories and tests however the analyst happened to draw them. A requirement
+  counts as traced only when it has both a story and a test; everything else is
+  listed as a gap. Link and unlink from the matrix itself.
+- **RAID log** — risks, assumptions, issues and decisions, each with its own
+  code sequence (RSK-/ASM-/ISS-/DEC-), sorted by impact.
+- **Stakeholder register** — influence/interest with the four-quadrant grid
+  (manage closely / keep satisfied / keep informed / monitor) and RACI.
+- **Meetings** — `ACTION:` lines in the notes become tracked action items, with
+  `@owner` and `due YYYY-MM-DD` parsed out. Re-saving notes never duplicates or
+  resurrects an action you have since closed.
+- **BRD** — the charter, stakeholders, requirements, traceability and RAID
+  assembled into the document a sponsor signs. Seven generated documents in all.
+- The UI is one generic module renderer driven by a declaration per module, so a
+  new module is a data entry rather than another screen's worth of code.
+
+Also in this release:
 
 - **Requirements module.** A per-project register — capture requirements with a
   MoSCoW priority, type (functional / nonfunctional / business / transition /

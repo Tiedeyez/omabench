@@ -49,22 +49,37 @@ Tailscale reverse-proxies to it. The SPA works both at `/` (local) and `/bench`
 
 ## Status
 
-Early. **Projects + charter + status report** work end to end (UI, CLI, API).
-Requirements, traceability, RAID, stakeholders, meetings, and the Substrate
-integration layer are on the way — see [CHANGELOG.md](CHANGELOG.md).
+**Feature complete for v0.2.** Every module below works end to end across the
+web UI, the CLI and the JSON API. See [CHANGELOG.md](CHANGELOG.md).
+
+### Spaces — personal vs shared
+
+Projects live in a *space*. `personal` is reserved and private; any other space
+has a shareable digest:
+
+```sh
+python3 -m omabench spaces
+python3 -m omabench digest <space>     # refuses 'personal' outright
+```
+
+`GET /api/spaces/<key>/digest` returns **403 for `personal`** by name, so a
+shared surface — a chat bot, a webhook — cannot reach private work even if it
+asks. Containment is in the server, not in the caller's discipline.
 
 ## Modules
 
 | Module | State |
 |---|---|
-| Projects — charter, scope, milestones, status rollup | ✅ |
+| Projects — charter, scope, status rollup, **spaces** | ✅ |
 | Requirements — REQ register, MoSCoW, type, status, acceptance criteria | ✅ |
-| Traceability — requirements ↔ stories ↔ tests + matrix | schema in |
-| RAID log — risks / assumptions / issues / decisions | schema in |
-| Stakeholders — register, influence/interest, RACI | schema in |
-| Meetings — notes → action items | schema in |
-| Reports — charter, status, BRD, traceability export | charter + status ✅ |
-| Substrate integration — OKE, 7777, bar widget | planned |
+| Stories & test cases — backlog and verification | ✅ |
+| Traceability — requirements ↔ stories ↔ tests, coverage matrix, gaps | ✅ |
+| RAID log — risks / assumptions / issues / decisions | ✅ |
+| Stakeholders — register, influence/interest grid, RACI | ✅ |
+| Meetings — notes with `ACTION:` lines harvested into tracked actions | ✅ |
+| Reports — charter, register, traceability, RAID, stakeholders, status, **BRD** | ✅ |
+| Omarchy theme + tailnet + systemd integrations | ✅ |
+| Substrate integration — inherit to the OKE | planned |
 
 ## License
 

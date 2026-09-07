@@ -1,10 +1,17 @@
 "use strict";
-// Omabench SPA — vanilla, hash-routed. No build step.
+// Omabench SPA — vanilla, hash-routed, no build step.
+//
+// Most modules are the same shape: a filtered table of rows scoped to a
+// project, with an add/edit sheet. MODULES declares that shape once per module
+// and renderModule() draws all of them, so a new module is a data entry rather
+// than another screen's worth of code. Traceability and the document viewer are
+// the two that genuinely differ.
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $("#app");
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const titleize = (s) => String(s).replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
 
 async function api(method, path, body) {
   // relative so it resolves against <base> ("/" locally, "/bench/" when mounted)
@@ -45,27 +52,28 @@ function md(src) {
   return out.join("\n");
 }
 
-// -- modal form --
+// -- modal sheet --
 function modal(title, fields, onSubmit, opts = {}) {
   const body = $("#modal-body");
   $("#modal-title").textContent = title;
   body.innerHTML = "";
   const form = h(`<form></form>`);
   for (const f of fields) {
+    if (f.type === "static") { form.append(h(`<div style="margin-top:var(--xxl)">${f.html}</div>`)); continue; }
     form.append(h(`<label>${esc(f.label)}</label>`));
     let el;
     if (f.type === "textarea") el = h(`<textarea name="${f.name}"${f.rows ? ` rows="${f.rows}"` : ""}></textarea>`);
     else if (f.type === "select") {
-      const opts = f.options.map(o => (typeof o === "object" ? o : { value: o, label: o }));
-      el = h(`<select name="${f.name}">${opts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("")}</select>`);
+      const opts2 = f.options.map(o => (typeof o === "object" ? o : { value: o, label: titleize(o) }));
+      el = h(`<select name="${f.name}">${opts2.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("")}</select>`);
     }
     else el = h(`<input name="${f.name}" type="${f.type || "text"}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ""}>`);
     if (f.value != null) el.value = f.value;
     form.append(el);
-    if (f.hint) form.append(h(`<div class="muted" style="font-size:11px;margin-top:2px">${esc(f.hint)}</div>`));
+    if (f.hint) form.append(h(`<div class="muted caption" style="margin-top:var(--xxs)">${esc(f.hint)}</div>`));
   }
   const err = h(`<div class="err" hidden></div>`);
-  const actions = h(`<div class="row between" style="margin-top:16px"><div class="row"><button class="primary" type="submit">Save</button><button type="button" class="ghost" id="modal-cancel">Cancel</button></div></div>`);
+  const actions = h(`<div class="row between" style="margin-top:var(--huge)"><div class="row"><button class="primary" type="submit">Save</button><button type="button" class="ghost" id="modal-cancel">Cancel</button></div></div>`);
   if (opts.extra) {
     if (opts.onExtra) opts.extra.onclick = opts.onExtra;
     actions.append(opts.extra);
@@ -85,37 +93,208 @@ const closeModal = () => { $("#modal").hidden = true; };
 $("#modal-x").onclick = closeModal;
 $("#modal").onclick = (e) => { if (e.target.id === "modal") closeModal(); };
 $("#home").onclick = () => { location.hash = "#/"; };
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#modal").hidden) closeModal(); });
 
-// -- views --
-let space = "";   // "" = every space
+// -- vocabularies --------------------------------------------------------- //
+const STATUSES = ["discovery", "active", "on_hold", "delivered", "closed"];
+const MOSCOW = ["must", "should", "could", "wont"];
+const REQ_KINDS = ["functional", "nonfunctional", "business", "transition", "constraint"];
+const REQ_STATUS = ["proposed", "approved", "in_progress", "delivered", "verified", "rejected", "deferred"];
+const STORY_STATUS = ["backlog", "ready", "in_progress", "review", "done"];
+const TEST_STATUS = ["draft", "ready", "passed", "failed", "blocked"];
+const RAID_KINDS = ["risk", "assumption", "issue", "decision"];
+const RAID_STATUS = ["open", "mitigating", "closed", "accepted"];
+const LEVELS = ["low", "medium", "high"];
+const ACTION_STATUS = ["open", "done", "dropped"];
+
+const pill = (v) => `<span class="pill">${esc(titleize(v))}</span>`;
+
+// -- module declarations -------------------------------------------------- //
+// endpoint : REST collection
+// columns  : what the table shows
+// fields   : the add/edit sheet, given the row and a context of related rows
+// filters  : optional chip groups
+// needs    : other collections to load first (for pickers)
+const MODULES = {
+  requirements: {
+    label: "Requirements", endpoint: "requirements", noun: "requirement",
+    needs: ["stakeholders"],
+    filters: [["priority", MOSCOW], ["status", ["proposed", "approved", "in_progress", "verified"]]],
+    columns: [
+      { k: "code", label: "ID", cls: "mono" },
+      { k: "priority", label: "Priority", render: r => pill(r.priority) },
+      { k: "kind", label: "Type" },
+      { k: "status", label: "Status", render: r => titleize(r.status) },
+      { k: "title", label: "Requirement" },
+      { k: "source_id", label: "Raised by", cls: "muted", render: (r, c) => (c.stakeholders.find(s => s.id === r.source_id) || {}).name || "—" },
+    ],
+    fields: (r, c) => [
+      { name: "title", label: "Requirement (one line)", value: r.title || "" },
+      { name: "priority", label: "Priority (MoSCoW)", type: "select", options: MOSCOW, value: r.priority || "should" },
+      { name: "kind", label: "Type", type: "select", options: REQ_KINDS, value: r.kind || "functional" },
+      { name: "status", label: "Status", type: "select", options: REQ_STATUS, value: r.status || "proposed" },
+      { name: "detail", label: "Detail", type: "textarea", value: r.detail || "" },
+      { name: "rationale", label: "Rationale / why", type: "textarea", value: r.rationale || "" },
+      { name: "acceptance", label: "Acceptance criteria", type: "textarea", rows: 4, value: r.acceptance || "", hint: "Given / When / Then, or a checklist." },
+      { name: "source_id", label: "Raised by", type: "select", value: r.source_id != null ? String(r.source_id) : "",
+        options: [{ value: "", label: "— none —" }, ...c.stakeholders.map(s => ({ value: String(s.id), label: s.name }))] },
+    ],
+    clean: d => { if (d.source_id === "") d.source_id = null; return d; },
+  },
+
+  stories: {
+    label: "Stories", endpoint: "stories", noun: "story",
+    filters: [["status", STORY_STATUS]],
+    columns: [
+      { k: "code", label: "ID", cls: "mono" },
+      { k: "epic", label: "Epic", cls: "muted" },
+      { k: "i_want", label: "Story", render: r => r.as_a ? `As ${esc(r.as_a)}, I want ${esc(r.i_want)}` : esc(r.i_want || "—") },
+      { k: "points", label: "Pts", render: r => r.points ?? "—" },
+      { k: "status", label: "Status", render: r => titleize(r.status) },
+    ],
+    fields: (r) => [
+      { name: "as_a", label: "As a…", value: r.as_a || "", placeholder: "returning customer" },
+      { name: "i_want", label: "I want…", value: r.i_want || "" },
+      { name: "so_that", label: "So that…", type: "textarea", value: r.so_that || "" },
+      { name: "epic", label: "Epic", value: r.epic || "" },
+      { name: "points", label: "Points", type: "number", value: r.points ?? "" },
+      { name: "status", label: "Status", type: "select", options: STORY_STATUS, value: r.status || "backlog" },
+    ],
+    clean: d => { d.points = d.points === "" ? null : Number(d.points); return d; },
+  },
+
+  test_cases: {
+    label: "Tests", endpoint: "test_cases", noun: "test case",
+    filters: [["status", TEST_STATUS]],
+    columns: [
+      { k: "code", label: "ID", cls: "mono" },
+      { k: "title", label: "Test case" },
+      { k: "status", label: "Status", render: r => titleize(r.status) },
+      { k: "last_run", label: "Last run", cls: "muted", render: r => r.last_run || "—" },
+    ],
+    fields: (r) => [
+      { name: "title", label: "Test case", value: r.title || "" },
+      { name: "steps", label: "Steps", type: "textarea", rows: 4, value: r.steps || "" },
+      { name: "expected", label: "Expected result", type: "textarea", value: r.expected || "" },
+      { name: "status", label: "Status", type: "select", options: TEST_STATUS, value: r.status || "draft" },
+      { name: "last_run", label: "Last run (YYYY-MM-DD)", value: r.last_run || "" },
+    ],
+  },
+
+  raid: {
+    label: "RAID", endpoint: "raid", noun: "RAID item",
+    filters: [["kind", RAID_KINDS], ["status", RAID_STATUS]],
+    columns: [
+      { k: "code", label: "ID", cls: "mono" },
+      { k: "kind", label: "Kind", render: r => pill(r.kind) },
+      { k: "summary", label: "Item" },
+      { k: "impact", label: "Impact", render: r => r.impact ? titleize(r.impact) : "—" },
+      { k: "status", label: "Status", render: r => titleize(r.status) },
+      { k: "owner", label: "Owner", cls: "muted", render: r => r.owner || "—" },
+    ],
+    fields: (r) => [
+      { name: "kind", label: "Kind", type: "select", options: RAID_KINDS, value: r.kind || "risk" },
+      { name: "summary", label: "Summary (one line)", value: r.summary || "" },
+      { name: "detail", label: "Detail", type: "textarea", value: r.detail || "" },
+      { name: "probability", label: "Probability (risks)", type: "select", options: ["", ...LEVELS], value: r.probability || "" },
+      { name: "impact", label: "Impact", type: "select", options: ["", ...LEVELS], value: r.impact || "" },
+      { name: "status", label: "Status", type: "select", options: RAID_STATUS, value: r.status || "open" },
+      { name: "response", label: "Mitigation / resolution / outcome", type: "textarea", value: r.response || "" },
+      { name: "owner", label: "Owner", value: r.owner || "" },
+      { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
+    ],
+  },
+
+  stakeholders: {
+    label: "Stakeholders", endpoint: "stakeholders", noun: "stakeholder",
+    filters: [["influence", LEVELS], ["interest", LEVELS]],
+    columns: [
+      { k: "name", label: "Name" },
+      { k: "role", label: "Role", render: r => r.role || "—" },
+      { k: "org", label: "Org", cls: "muted", render: r => r.org || "—" },
+      { k: "influence", label: "Influence", render: r => pill(r.influence) },
+      { k: "interest", label: "Interest", render: r => pill(r.interest) },
+      { k: "raci", label: "RACI", cls: "mono", render: r => r.raci || "—" },
+    ],
+    fields: (r) => [
+      { name: "name", label: "Name", value: r.name || "" },
+      { name: "role", label: "Role", value: r.role || "" },
+      { name: "org", label: "Organisation", value: r.org || "" },
+      { name: "influence", label: "Influence", type: "select", options: LEVELS, value: r.influence || "medium" },
+      { name: "interest", label: "Interest", type: "select", options: LEVELS, value: r.interest || "medium" },
+      { name: "raci", label: "RACI", value: r.raci || "", hint: "R responsible · A accountable · C consulted · I informed" },
+      { name: "contact", label: "Contact", value: r.contact || "" },
+      { name: "notes", label: "Notes", type: "textarea", value: r.notes || "" },
+    ],
+  },
+
+  meetings: {
+    label: "Meetings", endpoint: "meetings", noun: "meeting",
+    columns: [
+      { k: "met_on", label: "Date", cls: "mono" },
+      { k: "title", label: "Meeting", render: r => r.title || "—" },
+      { k: "attendees", label: "Attendees", cls: "muted", render: r => r.attendees || "—" },
+    ],
+    fields: (r) => [
+      { name: "met_on", label: "Date (YYYY-MM-DD)", value: r.met_on || new Date().toISOString().slice(0, 10) },
+      { name: "title", label: "Title", value: r.title || "" },
+      { name: "attendees", label: "Attendees", value: r.attendees || "" },
+      { name: "notes_md", label: "Notes", type: "textarea", rows: 8, value: r.notes_md || "",
+        hint: "Lines beginning ACTION: become tracked action items when you save." },
+    ],
+  },
+
+  actions: {
+    label: "Actions", endpoint: "action_items", noun: "action",
+    filters: [["status", ACTION_STATUS]],
+    columns: [
+      { k: "description", label: "Action" },
+      { k: "owner", label: "Owner", render: r => r.owner || "unassigned" },
+      { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
+      { k: "status", label: "Status", render: r => titleize(r.status) },
+    ],
+    fields: (r) => [
+      { name: "description", label: "Action", value: r.description || "" },
+      { name: "owner", label: "Owner", value: r.owner || "" },
+      { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
+      { name: "status", label: "Status", type: "select", options: ACTION_STATUS, value: r.status || "open" },
+    ],
+  },
+};
+
+const DOCS = [
+  ["charter", "Charter"], ["register", "Requirements register"],
+  ["traceability", "Traceability matrix"], ["raid_log", "RAID log"],
+  ["stakeholder_register", "Stakeholder register"], ["status", "Status report"],
+  ["brd", "BRD"],
+];
+
+const TABS = ["overview", "requirements", "stories", "test_cases", "trace",
+              "raid", "stakeholders", "meetings", "actions", "docs"];
+const TAB_LABEL = { test_cases: "Tests", trace: "Traceability", docs: "Docs" };
+
+// -- projects list -------------------------------------------------------- //
+let space = "";
 
 async function viewProjects() {
-  const [list, spaces] = await Promise.all([
-    api("GET", "/api/projects"),
-    api("GET", "/api/spaces"),
-  ]);
+  const [list, spaces] = await Promise.all([api("GET", "/api/projects"), api("GET", "/api/spaces")]);
   app.innerHTML = "";
   app.append(h(`<div class="row between"><h1>Projects</h1><button class="primary" id="np">New project</button></div>`));
 
-  // Space switcher. `personal` never leaves this machine; the others each have
-  // a shareable digest the group can pull.
   if (spaces.length > 1 || (spaces[0] && !spaces[0].private)) {
     const bar = h(`<div class="row" style="margin:var(--xxl) 0 var(--lg)"></div>`);
     const chip = (key, label, sub) => {
       const on = space === key;
-      const b = h(`<button class="pill"${on ? ' style="border-color:var(--accent);color:var(--text)"' : ""}>${esc(label)}${sub ? ` <span class="muted">${sub}</span>` : ""}</button>`);
+      const b = h(`<button class="pill"${on ? ' style="border-color:var(--accent);color:var(--text)"' : ""}>${esc(label)}${sub != null ? ` <span class="muted">${sub}</span>` : ""}</button>`);
       b.onclick = () => { space = key; viewProjects(); };
       return b;
     };
     bar.append(chip("", "all", list.length));
-    for (const s of spaces) {
-      bar.append(chip(s.key, s.private ? `${s.key} · private` : s.key, s.projects));
-    }
+    for (const s of spaces) bar.append(chip(s.key, s.private ? `${s.key} · private` : s.key, s.projects));
     app.append(bar);
     const cur = spaces.find(s => s.key === space);
     if (cur && !cur.private) {
-      const row = h(`<div class="row between" style="margin-bottom:var(--xxl)"><span class="muted caption">shared space — the group can pull this digest</span><button class="ghost" id="dg">View shared digest</button></div>`);
-      app.append(row);
+      app.append(h(`<div class="row between" style="margin-bottom:var(--xxl)"><span class="muted caption">shared space — the group can pull this digest</span><button class="ghost" id="dg">View shared digest</button></div>`));
       $("#dg").onclick = () => { location.hash = `#/s/${space}`; };
     }
   }
@@ -124,8 +303,7 @@ async function viewProjects() {
     { name: "name", label: "Name" },
     { name: "summary", label: "One-line summary" },
     { name: "space", label: "Space", type: "select",
-      options: [...new Set(["personal", ...spaces.map(s => s.key)])],
-      value: space || "personal",
+      options: [...new Set(["personal", ...spaces.map(s => s.key)])], value: space || "personal",
       hint: "personal stays on this machine; any other space has a digest the group can read." },
   ], async (d) => { const p = await api("POST", "/api/projects", d); location.hash = `#/p/${p.id}`; });
 
@@ -133,9 +311,8 @@ async function viewProjects() {
   if (!shown.length) { app.append(h(`<div class="empty">No projects here yet.</div>`)); return; }
   const cards = h(`<div class="cards"></div>`);
   for (const p of shown) {
-    const badge = p.space && p.space !== "personal"
-      ? `<span class="pill" style="border-color:var(--accent)">${esc(p.space)}</span>` : "";
-    const c = h(`<div class="card"><h3>${esc(p.name)}</h3><div class="sub">${esc(p.summary || "—")}</div><div class="row" style="margin-top:10px"><span class="pill ${esc(p.status)}">${esc(p.status)}</span>${badge}<span class="mono">${esc(p.key)}</span></div></div>`);
+    const badge = p.space && p.space !== "personal" ? `<span class="pill" style="border-color:var(--accent)">${esc(p.space)}</span>` : "";
+    const c = h(`<div class="card"><h3>${esc(p.name)}</h3><div class="sub">${esc(p.summary || "—")}</div><div class="row" style="margin-top:var(--xl)"><span class="pill ${esc(p.status)}">${esc(p.status)}</span>${badge}<span class="mono">${esc(p.key)}</span></div></div>`);
     c.onclick = () => { location.hash = `#/p/${p.id}`; };
     cards.append(c);
   }
@@ -148,31 +325,22 @@ async function viewSpaceDigest(key) {
   app.append(h(`<div class="crumbs"><a href="#/">Projects</a> / ${esc(key)} digest</div>`));
   app.append(h(`<div class="row between" style="margin-bottom:var(--xxl)"><h1>${esc(key)} — shared digest</h1><button class="ghost" id="copy">Copy Markdown</button></div>`));
   app.append(h(`<div class="muted caption" style="margin-bottom:var(--xxl)">This is exactly what the group sees. Personal projects are never included.</div>`));
-  const box = h(`<div class="doc"></div>`);
-  box.innerHTML = md(d.body_md);
+  const box = h(`<div class="doc"></div>`); box.innerHTML = md(d.body_md);
   app.append(box);
   $("#copy").onclick = () => navigator.clipboard?.writeText(d.body_md);
 }
 
-const STATUSES = ["discovery", "active", "on_hold", "delivered", "closed"];
-const MOSCOW = ["must", "should", "could", "wont"];
-const REQ_KINDS = ["functional", "nonfunctional", "business", "transition", "constraint"];
-const REQ_STATUS = ["proposed", "approved", "in_progress", "delivered", "verified", "rejected", "deferred"];
-const TABS = ["overview", "requirements", "charter", "status", "register"];
-const TAB_LABEL = { register: "Register", requirements: "Requirements" };
-
-async function viewProject(id, tab) {
+// -- one project ---------------------------------------------------------- //
+async function viewProject(id, tab, arg) {
   tab = TABS.includes(tab) ? tab : "overview";
   const s = await api("GET", `/api/projects/${id}/summary`);
   const p = s.project, c = s.counts;
   app.innerHTML = "";
   app.append(h(`<div class="crumbs"><a href="#/">Projects</a> / ${esc(p.name)}</div>`));
   app.append(h(`<div class="row between"><h1>${esc(p.name)} <span class="pill ${esc(p.status)}">${esc(p.status)}</span></h1><button id="edit">Edit charter</button></div>`));
-  app.append(h(`<div class="muted" style="margin-bottom:4px">${esc(p.summary || "")}</div>`));
+  if (p.summary) app.append(h(`<div class="muted">${esc(p.summary)}</div>`));
 
-  const tabs = h(`<div class="tabs">
-    ${TABS.map(t => `<button data-t="${t}" class="${t === tab ? "on" : ""}">${TAB_LABEL[t] || t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
-  </div>`);
+  const tabs = h(`<div class="tabs">${TABS.map(t => `<button data-t="${t}" class="${t === tab ? "on" : ""}">${TAB_LABEL[t] || titleize(t)}</button>`).join("")}</div>`);
   tabs.querySelectorAll("button").forEach(b => b.onclick = () => { location.hash = `#/p/${id}/${b.dataset.t}`; });
   app.append(tabs);
 
@@ -194,116 +362,177 @@ async function viewProject(id, tab) {
   const panel = h(`<div></div>`);
   app.append(panel);
 
-  if (tab === "overview") {
-    const keys = [["requirements", "requirements"], ["requirements_open", "open reqs"],
-      ["stories", "stories"], ["risks_open", "open risks"], ["issues_open", "open issues"],
-      ["stakeholders", "stakeholders"], ["actions_open", "open actions"], ["milestones", "milestones"]];
-    panel.append(h(`<div class="stats">${keys.map(([k, lbl]) => `<div class="stat"><div class="n">${c[k] ?? 0}</div><div class="k">${lbl}</div></div>`).join("")}</div>`));
-    panel.append(h(`<p class="muted" style="margin-top:20px">Fill the charter, capture requirements, and the generated docs stay in sync.</p>`));
-  } else if (tab === "requirements") {
-    await renderRequirements(panel, id);
-  } else {
-    const doc = await api("GET", `/api/projects/${id}/${tab}`);
-    const box = h(`<div class="doc"></div>`);
-    box.innerHTML = md(doc.body_md);
-    panel.append(h(`<div class="row between" style="margin-bottom:10px"><span class="muted">generated from tracked data</span><button class="ghost" id="copy">Copy Markdown</button></div>`));
-    panel.append(box);
-    $("#copy").onclick = () => navigator.clipboard?.writeText(doc.body_md);
-  }
+  if (tab === "overview") return renderOverview(panel, id, c);
+  if (tab === "trace") return renderTrace(panel, id);
+  if (tab === "docs") return renderDocs(panel, id, arg);
+  return renderModule(panel, id, tab);
 }
 
-// -- requirements module --
-const reqFilter = { priority: "", status: "" };
+function renderOverview(panel, id, c) {
+  const keys = [["requirements", "requirements"], ["requirements_open", "open reqs"],
+    ["stories", "stories"], ["risks_open", "open risks"], ["issues_open", "open issues"],
+    ["stakeholders", "stakeholders"], ["actions_open", "open actions"], ["milestones", "milestones"]];
+  const stats = h(`<div class="stats">${keys.map(([k, lbl]) => `<div class="stat" data-go="${k}"><div class="n">${c[k] ?? 0}</div><div class="k">${lbl}</div></div>`).join("")}</div>`);
+  const go = { requirements: "requirements", requirements_open: "requirements", stories: "stories",
+    risks_open: "raid", issues_open: "raid", stakeholders: "stakeholders", actions_open: "actions" };
+  stats.querySelectorAll(".stat").forEach(el => {
+    const t = go[el.dataset.go];
+    if (t) { el.style.cursor = "pointer"; el.onclick = () => { location.hash = `#/p/${id}/${t}`; }; }
+  });
+  panel.append(stats);
+  panel.append(h(`<p class="muted caption" style="margin-top:var(--huge)">Everything generated — charter, register, traceability matrix, RAID log, BRD — is under Docs, built from these rows.</p>`));
+}
 
-async function renderRequirements(panel, pid) {
-  const [rows, sh] = await Promise.all([
-    api("GET", `/api/requirements?project_id=${pid}`),
-    api("GET", `/api/stakeholders?project_id=${pid}`),
+// -- the generic module table --------------------------------------------- //
+const filterState = {};
+
+async function renderModule(panel, pid, key) {
+  const M = MODULES[key];
+  const ctx = { stakeholders: [] };
+  const [rows] = await Promise.all([
+    api("GET", `/api/${M.endpoint}?project_id=${pid}`),
+    ...(M.needs || []).map(n => api("GET", `/api/${n}?project_id=${pid}`).then(r => ctx[n] = r)),
   ]);
-  const sourceOpts = [{ value: "", label: "— none —" }, ...sh.map(s => ({ value: String(s.id), label: s.name }))];
-  const sourceName = (rid) => sh.find(s => String(s.id) === String(rid))?.name || "—";
 
-  const fields = (r = {}) => [
-    { name: "title", label: "Requirement (one line)", value: r.title || "" },
-    { name: "priority", label: "Priority (MoSCoW)", type: "select", options: MOSCOW, value: r.priority || "should" },
-    { name: "kind", label: "Type", type: "select", options: REQ_KINDS, value: r.kind || "functional" },
-    { name: "status", label: "Status", type: "select", options: REQ_STATUS, value: r.status || "proposed" },
-    { name: "detail", label: "Detail", type: "textarea", value: r.detail || "" },
-    { name: "rationale", label: "Rationale / why", type: "textarea", value: r.rationale || "" },
-    { name: "acceptance", label: "Acceptance criteria", type: "textarea", rows: 4, value: r.acceptance || "", hint: "Given / When / Then, or a checklist." },
-    { name: "source_id", label: "Raised by", type: "select", options: sourceOpts, value: r.source_id != null ? String(r.source_id) : "" },
-  ];
-  const clean = (d) => { if (d.source_id === "") d.source_id = null; return d; };
-
-  panel.append(h(`<div class="row between">
-    <div class="row" id="filters"></div>
-    <button class="primary" id="add-req">Add requirement</button>
-  </div>`));
+  const fs = filterState[key] = filterState[key] || {};
+  panel.append(h(`<div class="row between"><div class="row" id="filters"></div><button class="primary" id="add">Add ${esc(M.noun)}</button></div>`));
   const filters = $("#filters", panel);
-  const chip = (group, val, label) => {
-    const on = reqFilter[group] === val;
-    const b = h(`<button class="pill" style="${on ? "border-color:var(--accent);color:var(--text)" : ""}">${esc(label)}</button>`);
-    b.onclick = () => { reqFilter[group] = on ? "" : val; route(); };
-    return b;
+  for (const [group, values] of (M.filters || [])) {
+    filters.append(h(`<span class="muted caption">${esc(group)}</span>`));
+    for (const v of values) {
+      const on = fs[group] === v;
+      const b = h(`<button class="pill"${on ? ' style="border-color:var(--accent);color:var(--text)"' : ""}>${esc(titleize(v))}</button>`);
+      b.onclick = () => { fs[group] = on ? "" : v; route(); };
+      filters.append(b);
+    }
+  }
+
+  const save = (row) => async (d) => {
+    const body = (M.clean ? M.clean({ ...d }) : d);
+    if (row) await api("PATCH", `/api/${M.endpoint}/${row.id}`, body);
+    else await api("POST", `/api/${M.endpoint}`, { ...body, project_id: pid });
+    route();
   };
-  filters.append(h(`<span class="muted" style="font-size:11px">priority</span>`));
-  MOSCOW.forEach(v => filters.append(chip("priority", v, v)));
-  filters.append(h(`<span class="muted" style="font-size:11px;margin-left:8px">status</span>`));
-  ["proposed", "approved", "in_progress", "verified"].forEach(v => filters.append(chip("status", v, v.replace("_", " "))));
+  const sheet = (row) => modal(row ? `${row.code || row.name || M.noun} — edit` : `New ${M.noun}`,
+    M.fields(row || {}, ctx), save(row),
+    row ? {
+      extra: h(`<button type="button" class="danger">Delete</button>`),
+      onExtra: async () => {
+        if (!confirm(`Delete this ${M.noun}?`)) return;
+        await api("DELETE", `/api/${M.endpoint}/${row.id}`); closeModal(); route();
+      },
+    } : {});
+  $("#add", panel).onclick = () => sheet(null);
 
   let shown = rows;
-  if (reqFilter.priority) shown = shown.filter(r => r.priority === reqFilter.priority);
-  if (reqFilter.status) shown = shown.filter(r => r.status === reqFilter.status);
+  for (const [group] of (M.filters || [])) if (fs[group]) shown = shown.filter(r => r[group] === fs[group]);
 
-  const add = $("#add-req", panel);
-  add.onclick = () => modal("New requirement", fields(), async (d) => {
-    await api("POST", "/api/requirements", clean({ ...d, project_id: pid })); route();
-  });
-
-  if (!rows.length) { panel.append(h(`<div class="empty">No requirements yet. Add the first.</div>`)); return; }
-
-  const tbl = h(`<table class="list"><thead><tr>
-    <th>ID</th><th>Priority</th><th>Type</th><th>Status</th><th>Requirement</th><th>Raised by</th>
-  </tr></thead><tbody></tbody></table>`);
+  if (!rows.length) { panel.append(h(`<div class="empty">No ${esc(M.noun)}s yet.</div>`)); return; }
+  const tbl = h(`<table class="list"><thead><tr>${M.columns.map(col => `<th>${esc(col.label)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
   const tb = tbl.querySelector("tbody");
   for (const r of shown) {
-    const tr = h(`<tr style="cursor:pointer">
-      <td class="mono">${esc(r.code)}</td>
-      <td><span class="pill">${esc(r.priority)}</span></td>
-      <td>${esc(r.kind)}</td>
-      <td>${esc(r.status.replace("_", " "))}</td>
-      <td>${esc(r.title)}</td>
-      <td class="muted">${esc(sourceName(r.source_id))}</td>
-    </tr>`);
-    tr.onclick = () => modal(`${r.code} — edit`, fields(r), async (d) => {
-      await api("PATCH", `/api/requirements/${r.id}`, clean(d)); route();
-    }, {
-      extra: h(`<button type="button" class="danger" id="del-req">Delete</button>`),
-      onExtra: async () => { if (confirm(`Delete ${r.code}?`)) { await api("DELETE", `/api/requirements/${r.id}`); closeModal(); route(); } },
-    });
+    const tr = h(`<tr style="cursor:pointer">${M.columns.map(col =>
+      `<td${col.cls ? ` class="${col.cls}"` : ""}>${col.render ? col.render(r, ctx) : esc(r[col.k] ?? "—")}</td>`).join("")}</tr>`);
+    tr.onclick = () => sheet(r);
     tb.append(tr);
   }
-  const wrap = h(`<div class="scroll-x"></div>`);
-  wrap.append(tbl);
-  panel.append(wrap);
-  panel.append(h(`<div class="muted" style="margin-top:10px;font-size:12px">${shown.length} of ${rows.length} shown · <a href="#/p/${pid}/register">view register</a></div>`));
+  const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); panel.append(wrap);
+  panel.append(h(`<div class="muted caption" style="margin-top:var(--xl)">${shown.length} of ${rows.length} shown</div>`));
 }
 
-// -- router --
-function route() {
-  const m = (location.hash || "#/").slice(1).split("/").filter(Boolean);
-  if (m[0] === "p" && m[1]) return viewProject(m[1], m[2]).catch(showErr);
-  if (m[0] === "s" && m[1]) return viewSpaceDigest(m[1]).catch(showErr);
-  return viewProjects().catch(showErr);
-}
-function showErr(e) { app.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+// -- traceability --------------------------------------------------------- //
+async function renderTrace(panel, pid) {
+  const m = await api("GET", `/api/projects/${pid}/matrix`);
+  const c = m.coverage;
+  if (!c.total) { panel.append(h(`<div class="empty">No requirements to trace yet.</div>`)); return; }
 
-// -- live Omarchy theme --
-// The palette, the control-state alphas, the corner radius and the type scale
-// all come from the active theme; `omarchy theme set` swaps the files in place,
-// so re-read whenever the tab regains focus and the app repaints with the rest
-// of the desktop. Without Omarchy the endpoint reports unavailable and the
-// stylesheet's own defaults stand.
+  panel.append(h(`<div class="stats">
+    <div class="stat"><div class="n">${c.covered}/${c.total}</div><div class="k">fully traced</div></div>
+    <div class="stat"><div class="n">${c.must_covered}/${c.must_total}</div><div class="k">must-haves traced</div></div>
+    <div class="stat"><div class="n">${c.uncovered.length}</div><div class="k">gaps</div></div>
+  </div>`));
+  panel.append(h(`<div class="muted caption" style="margin:var(--xl) 0">A requirement is traced when it has at least one story <em>and</em> one test case. Click a row to link or unlink.</div>`));
+
+  const tbl = h(`<table class="list"><thead><tr><th>ID</th><th>Requirement</th><th>Priority</th><th>Stories</th><th>Tests</th><th>Traced</th></tr></thead><tbody></tbody></table>`);
+  const tb = tbl.querySelector("tbody");
+  for (const r of m.requirements) {
+    const tr = h(`<tr style="cursor:pointer">
+      <td class="mono">${esc(r.code)}</td>
+      <td>${esc(r.title)}</td>
+      <td>${pill(r.priority)}</td>
+      <td class="mono">${r.stories.map(s => esc(s.code)).join(", ") || "—"}</td>
+      <td class="mono">${r.tests.map(t => esc(t.code)).join(", ") || "—"}</td>
+      <td>${r.covered ? "yes" : `<span style="color:var(--warn)">gap</span>`}</td>
+    </tr>`);
+    tr.onclick = () => linkSheet(pid, r, m);
+    tb.append(tr);
+  }
+  const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); panel.append(wrap);
+}
+
+function linkSheet(pid, req, m) {
+  const linked = new Set([...req.stories.map(s => `story:${s.id}`), ...req.tests.map(t => `test_case:${t.id}`)]);
+  const opts = [
+    ...m.all_stories.map(s => ({ type: "story", id: s.id, code: s.code, label: s.i_want || s.code })),
+    ...m.all_tests.map(t => ({ type: "test_case", id: t.id, code: t.code, label: t.title })),
+  ];
+  const rowsHtml = opts.length ? opts.map(o => {
+    const key = `${o.type}:${o.id}`;
+    return `<label style="display:flex;gap:var(--lg);align-items:flex-start;text-transform:none;letter-spacing:0;color:var(--text);margin:var(--md) 0;cursor:pointer">
+      <input type="checkbox" data-k="${key}" ${linked.has(key) ? "checked" : ""} style="width:auto;margin-top:3px">
+      <span><span class="mono">${esc(o.code)}</span> ${esc(o.label)}</span></label>`;
+  }).join("") : `<div class="muted">No stories or test cases yet — add some first.</div>`;
+
+  modal(`${req.code} — trace`, [
+    { type: "static", html: `<div class="muted caption">${esc(req.title)}</div>` },
+    { type: "static", html: `<label>Covered by</label>${rowsHtml}` },
+  ], async () => {
+    const boxes = [...$("#modal-body").querySelectorAll("input[type=checkbox]")];
+    const want = new Set(boxes.filter(b => b.checked).map(b => b.dataset.k));
+    const links = await api("GET", `/api/links?project_id=${pid}`);
+    // remove links this requirement no longer claims
+    for (const l of links) {
+      for (const [nearId, farT, farI] of [[l.from_id, l.to_type, l.to_id], [l.to_id, l.from_type, l.from_id]]) {
+        if (nearId !== req.id) continue;
+        if (!["requirement"].includes(l.from_type) && !["requirement"].includes(l.to_type)) continue;
+        const key = `${farT}:${farI}`;
+        if ((farT === "story" || farT === "test_case") && !want.has(key)) {
+          await api("DELETE", `/api/links/${l.id}`).catch(() => {});
+        }
+      }
+    }
+    for (const key of want) {
+      if (linked.has(key)) continue;
+      const [type, id] = key.split(":");
+      await api("POST", "/api/links", {
+        project_id: pid, from_type: "requirement", from_id: req.id,
+        to_type: type, to_id: Number(id),
+        relation: type === "test_case" ? "verifies" : "traces_to",
+      }).catch(() => {});
+    }
+    route();
+  });
+}
+
+// -- generated documents -------------------------------------------------- //
+async function renderDocs(panel, pid, which) {
+  which = DOCS.some(([k]) => k === which) ? which : "charter";
+  const bar = h(`<div class="row" style="margin-bottom:var(--xxl)"></div>`);
+  for (const [k, label] of DOCS) {
+    const on = k === which;
+    const b = h(`<button class="pill"${on ? ' style="border-color:var(--accent);color:var(--text)"' : ""}>${esc(label)}</button>`);
+    b.onclick = () => { location.hash = `#/p/${pid}/docs/${k}`; };
+    bar.append(b);
+  }
+  panel.append(bar);
+  const doc = await api("GET", `/api/projects/${pid}/${which}`);
+  panel.append(h(`<div class="row between" style="margin-bottom:var(--xl)"><span class="muted caption">generated from tracked data</span><button class="ghost" id="copy">Copy Markdown</button></div>`));
+  const box = h(`<div class="doc"></div>`); box.innerHTML = md(doc.body_md);
+  panel.append(box);
+  $("#copy", panel).onclick = () => navigator.clipboard?.writeText(doc.body_md);
+}
+
+// -- live Omarchy theme --------------------------------------------------- //
 let themeSig = "";
 async function applyTheme() {
   let t;
@@ -319,18 +548,24 @@ async function applyTheme() {
   if (tag && t.name) tag.title = `Omarchy theme: ${t.name}`;
 }
 
-// Omatree's commit pop — the bar mark does this when you water the tree.
-// Fired on press, so it reads as tactile feedback rather than a late flourish.
+// Omatree's commit pop — tactile feedback on press, never an idle flourish.
 function splash(el) {
   if (!el) return;
-  el.classList.remove("splash");
-  void el.offsetWidth;
-  el.classList.add("splash");
+  el.classList.remove("splash"); void el.offsetWidth; el.classList.add("splash");
 }
 document.addEventListener("pointerdown", (e) => {
   const t = e.target.closest("button.primary, .brand");
   if (t) splash(t);
 }, { passive: true });
+
+// -- router --------------------------------------------------------------- //
+function route() {
+  const m = (location.hash || "#/").slice(1).split("/").filter(Boolean);
+  if (m[0] === "p" && m[1]) return viewProject(m[1], m[2], m[3]).catch(showErr);
+  if (m[0] === "s" && m[1]) return viewSpaceDigest(m[1]).catch(showErr);
+  return viewProjects().catch(showErr);
+}
+function showErr(e) { app.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 
 addEventListener("hashchange", route);
 addEventListener("focus", applyTheme);
