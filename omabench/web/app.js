@@ -201,9 +201,9 @@ const MODULES = {
     filters: [["priority", MOSCOW], ["status", ["proposed", "approved", "in_progress", "verified"]]],
     columns: [
       { k: "code", label: "ID", cls: "mono" },
-      { k: "priority", label: "Priority", render: r => pill(r.priority) },
+      { k: "priority", label: "Priority", render: r => pill(r.priority), edit: MOSCOW },
       { k: "kind", label: "Type" },
-      { k: "status", label: "Status", render: r => titleize(r.status) },
+      { k: "status", label: "Status", render: r => titleize(r.status), edit: REQ_STATUS },
       { k: "title", label: "Requirement" },
       { k: "source_id", label: "Raised by", cls: "muted", render: (r, c) => (c.stakeholders.find(s => s.id === r.source_id) || {}).name || "—" },
     ],
@@ -229,7 +229,7 @@ const MODULES = {
       { k: "epic", label: "Epic", cls: "muted" },
       { k: "i_want", label: "Story", render: r => r.as_a ? `As ${esc(r.as_a)}, I want ${esc(r.i_want)}` : esc(r.i_want || "—") },
       { k: "points", label: "Pts", render: r => r.points ?? "—" },
-      { k: "status", label: "Status", render: r => titleize(r.status) },
+      { k: "status", label: "Status", render: r => titleize(r.status), edit: STORY_STATUS },
     ],
     fields: (r) => [
       { name: "as_a", label: "As a…", value: r.as_a || "", placeholder: "returning customer" },
@@ -248,7 +248,7 @@ const MODULES = {
     columns: [
       { k: "code", label: "ID", cls: "mono" },
       { k: "title", label: "Test case" },
-      { k: "status", label: "Status", render: r => titleize(r.status) },
+      { k: "status", label: "Status", render: r => titleize(r.status), edit: TEST_STATUS },
       { k: "last_run", label: "Last run", cls: "muted", render: r => r.last_run || "—" },
     ],
     fields: (r) => [
@@ -267,8 +267,8 @@ const MODULES = {
       { k: "code", label: "ID", cls: "mono" },
       { k: "kind", label: "Kind", render: r => pill(r.kind) },
       { k: "summary", label: "Item" },
-      { k: "impact", label: "Impact", render: r => r.impact ? titleize(r.impact) : "—" },
-      { k: "status", label: "Status", render: r => titleize(r.status) },
+      { k: "impact", label: "Impact", render: r => r.impact ? titleize(r.impact) : "—", edit: ["", ...LEVELS] },
+      { k: "status", label: "Status", render: r => titleize(r.status), edit: RAID_STATUS },
       { k: "owner", label: "Owner", cls: "muted", render: r => r.owner || "—" },
     ],
     fields: (r) => [
@@ -291,8 +291,8 @@ const MODULES = {
       { k: "name", label: "Name" },
       { k: "role", label: "Role", render: r => r.role || "—" },
       { k: "org", label: "Org", cls: "muted", render: r => r.org || "—" },
-      { k: "influence", label: "Influence", render: r => pill(r.influence) },
-      { k: "interest", label: "Interest", render: r => pill(r.interest) },
+      { k: "influence", label: "Influence", render: r => pill(r.influence), edit: LEVELS },
+      { k: "interest", label: "Interest", render: r => pill(r.interest), edit: LEVELS },
       { k: "raci", label: "RACI", cls: "mono", render: r => r.raci || "—" },
     ],
     fields: (r) => [
@@ -330,7 +330,7 @@ const MODULES = {
       { k: "name", label: "Milestone" },
       { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
       { k: "status", label: "Status", render: r => r.status === "at_risk"
-          ? `<span style="color:var(--warn)">at risk</span>` : titleize(r.status) },
+          ? `<span style="color:var(--warn)">at risk</span>` : titleize(r.status), edit: MS_STATUS },
     ],
     fields: (r) => [
       { name: "name", label: "Milestone", value: r.name || "" },
@@ -350,7 +350,7 @@ const MODULES = {
         render: (r, c) => (c.milestones.find(m => m.id === r.milestone_id) || {}).name || "—" },
       { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
       { k: "status", label: "Status", render: r => r.status === "blocked"
-          ? `<span style="color:var(--warn)">blocked</span>` : titleize(r.status) },
+          ? `<span style="color:var(--warn)">blocked</span>` : titleize(r.status), edit: TASK_STATUS },
     ],
     fields: (r, c) => [
       { name: "title", label: "Task", value: r.title || "" },
@@ -358,6 +358,8 @@ const MODULES = {
       { name: "milestone_id", label: "Milestone", type: "select",
         value: r.milestone_id != null ? String(r.milestone_id) : "",
         options: [{ value: "", label: "— none —" }, ...c.milestones.map(m => ({ value: String(m.id), label: m.name }))] },
+      { name: "start_date", label: "Start (YYYY-MM-DD)", value: r.start_date || "",
+        hint: "With a start and a due date the task draws as a bar on the timeline." },
       { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
       { name: "status", label: "Status", type: "select", options: TASK_STATUS, value: r.status || "todo" },
     ],
@@ -371,7 +373,7 @@ const MODULES = {
       { k: "description", label: "Action" },
       { k: "owner", label: "Owner", render: r => r.owner || "unassigned" },
       { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
-      { k: "status", label: "Status", render: r => titleize(r.status) },
+      { k: "status", label: "Status", render: r => titleize(r.status), edit: ACTION_STATUS },
     ],
     fields: (r) => [
       { name: "description", label: "Action", value: r.description || "" },
@@ -390,8 +392,8 @@ const DOCS = [
 ];
 
 const TABS = ["overview", "requirements", "stories", "test_cases", "trace",
-              "raid", "plan", "stakeholders", "meetings", "actions", "docs"];
-const TAB_LABEL = { test_cases: "Tests", trace: "Traceability", docs: "Docs", plan: "Plan" };
+              "raid", "plan", "stakeholders", "meetings", "actions", "activity", "docs"];
+const TAB_LABEL = { test_cases: "Tests", trace: "Traceability", docs: "Docs", plan: "Plan", raid: "RAID" };
 
 // -- projects list -------------------------------------------------------- //
 let space = "";
@@ -502,6 +504,7 @@ async function viewProject(id, tab, arg) {
   if (tab === "overview") return renderOverview(panel, id, c);
   if (tab === "trace") return renderTrace(panel, id);
   if (tab === "plan") return renderPlan(panel, id);
+  if (tab === "activity") return renderActivity(panel, id);
   if (tab === "docs") return renderDocs(panel, id, arg);
   return renderModule(panel, id, tab);
 }
@@ -519,6 +522,37 @@ function renderOverview(panel, id, c) {
   });
   panel.append(stats);
   panel.append(h(`<p class="muted caption" style="margin-top:var(--huge)">Everything generated — charter, register, traceability matrix, RAID log, BRD — is under Docs, built from these rows.</p>`));
+}
+
+// -- inline cell editing --------------------------------------------------- //
+// Smartsheet's central idea is that the grid IS the editor. A modal per row is
+// fine for authoring a requirement and punishing for walking fifty of them and
+// flipping a status. Columns that declare `edit` become editable in place.
+function makeEditable(td, row, col, M) {
+  td.classList.add("cell-edit");
+  td.onclick = (e) => {
+    e.stopPropagation();                       // don't also open the row sheet
+    if (td.querySelector("select")) return;
+    const cur = row[col.k] ?? "";
+    const sel = h(`<select class="inline">${col.edit.map(o =>
+      `<option value="${esc(o)}"${String(o) === String(cur) ? " selected" : ""}>${esc(titleize(o))}</option>`).join("")}</select>`);
+    td.innerHTML = ""; td.append(sel); sel.focus();
+    let done = false;
+    const finish = async (save) => {
+      if (done) return; done = true;
+      if (save && sel.value !== String(cur)) {
+        await api("PATCH", `/api/${M.endpoint}/${row.id}`, { [col.k]: sel.value });
+      }
+      route();
+    };
+    sel.onchange = () => finish(true);
+    sel.onblur = () => finish(false);
+    sel.onkeydown = (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Escape") finish(false);
+      if (ev.key === "Enter") finish(true);
+    };
+  };
 }
 
 // -- the generic module table --------------------------------------------- //
@@ -578,6 +612,7 @@ async function renderModule(panel, pid, key, opts = {}) {
     const tr = h(`<tr style="cursor:pointer">${M.columns.map(col =>
       `<td${col.cls ? ` class="${col.cls}"` : ""}>${col.render ? col.render(r, ctx) : esc(r[col.k] ?? "—")}</td>`).join("")}</tr>`);
     tr.onclick = () => sheet(r);
+    M.columns.forEach((col, n) => { if (col.edit) makeEditable(tr.children[n], r, col, M); });
     tb.append(tr);
   }
   const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); panel.append(wrap);
@@ -594,6 +629,13 @@ async function renderModule(panel, pid, key, opts = {}) {
 // One screen rather than two tabs, because a task without its milestone is
 // half a thought — and because the tab strip stops being scannable past nine.
 async function renderPlan(panel, pid) {
+  const [proj, msRows, tkRows] = await Promise.all([
+    api("GET", `/api/projects/${pid}`),
+    api("GET", `/api/milestones?project_id=${pid}`),
+    api("GET", `/api/tasks?project_id=${pid}`),
+  ]);
+  if (msRows.length || tkRows.length) renderTimeline(panel, proj, msRows, tkRows);
+
   const ms = h(`<div></div>`), ts = h(`<div style="margin-top:var(--huge)"></div>`);
   panel.append(ms, ts);
   const a = await renderModule(ms, pid, "milestones", { heading: "Milestones", ownCursor: false });
@@ -604,6 +646,101 @@ async function renderPlan(panel, pid) {
   const nA = (a?.rowEls || []).length;
   setCursor(all, (i) => (i < nA ? a.sheet(a.shown[i]) : b.sheet(b.shown[i - nA])));
   kb.onNew = () => (a ? a.sheet(null) : b?.sheet(null));
+}
+
+// -- timeline -------------------------------------------------------------- //
+// Milestones are moments, tasks are spans. A task with a start and a due date
+// draws as a bar; one with only a due date draws as the point it actually is,
+// rather than inventing a duration nobody entered.
+const DAY = 86400000;
+const parseD = (s) => { const d = Date.parse((s || "") + "T00:00:00Z"); return isNaN(d) ? null : d; };
+const fmtD = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+function renderTimeline(panel, p, milestones, tasks) {
+  const dated = [
+    ...milestones.map(m => parseD(m.due_date)),
+    ...tasks.flatMap(t => [parseD(t.start_date), parseD(t.due_date)]),
+    parseD(p.start_date), parseD(p.target_date),
+  ].filter(Boolean);
+  if (dated.length < 1) return;
+
+  const now = Date.now();
+  let lo = Math.min(...dated, now), hi = Math.max(...dated, now);
+  if (hi - lo < 14 * DAY) hi = lo + 14 * DAY;
+  const pad = (hi - lo) * 0.04; lo -= pad; hi += pad;
+  const pct = (ms) => ((ms - lo) / (hi - lo)) * 100;
+
+  const box = h(`<div class="tl"></div>`);
+
+  // Tick granularity follows the span. A fortnight-long plan crosses no month
+  // boundary, so month ticks would leave the axis blank.
+  const span = hi - lo;
+  const ticks = h(`<div class="tl-axis"></div>`);
+  const addTick = (d, lbl) => ticks.append(
+    h(`<div class="tl-tick" style="left:${pct(d).toFixed(2)}%"><span>${esc(lbl)}</span></div>`));
+  if (span <= 24 * DAY) {                       // days
+    for (let d = Math.ceil(lo / DAY) * DAY; d <= hi; d += DAY * (span > 12 * DAY ? 2 : 1)) {
+      addTick(d, new Date(d).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" }));
+    }
+  } else if (span <= 130 * DAY) {               // weeks, from a Monday
+    let d = Math.ceil(lo / DAY) * DAY;
+    while (new Date(d).getUTCDay() !== 1) d += DAY;
+    for (; d <= hi; d += 7 * DAY) {
+      addTick(d, new Date(d).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" }));
+    }
+  } else {                                      // months
+    const d0 = new Date(lo); d0.setUTCDate(1); d0.setUTCHours(0, 0, 0, 0);
+    for (let d = d0.getTime(); d <= hi; d = Date.UTC(new Date(d).getUTCFullYear(), new Date(d).getUTCMonth() + 1, 1)) {
+      if (d < lo) continue;
+      addTick(d, new Date(d).toLocaleDateString("en", { month: "short", year: "2-digit", timeZone: "UTC" }));
+    }
+  }
+  box.append(ticks);
+  // The today rule lives in an overlay that spans exactly the track area, so
+  // its percentage is measured against the same box the bars are.
+  box.append(h(`<div class="tl-overlay"><div class="tl-today" style="left:${pct(now).toFixed(2)}%" title="today"></div></div>`));
+
+  const lane = (label, inner) => {
+    const row = h(`<div class="tl-row"><div class="tl-label">${esc(label)}</div><div class="tl-track"></div></div>`);
+    row.querySelector(".tl-track").append(inner);
+    return row;
+  };
+  for (const m of milestones) {
+    const d = parseD(m.due_date); if (!d) continue;
+    const cls = m.status === "hit" ? "hit" : m.status === "at_risk" ? "risk" : m.status === "missed" ? "missed" : "";
+    box.append(lane(m.name, h(`<div class="tl-ms ${cls}" style="left:${pct(d).toFixed(2)}%" title="${esc(m.name)} — ${esc(m.due_date)}"></div>`)));
+  }
+  for (const tk of tasks) {
+    const s = parseD(tk.start_date), e = parseD(tk.due_date);
+    if (!s && !e) continue;
+    const cls = tk.status === "done" ? "done" : tk.status === "blocked" ? "blocked" : "";
+    const el = (s && e && e > s)
+      ? h(`<div class="tl-bar ${cls}" style="left:${pct(s).toFixed(2)}%;width:${(pct(e) - pct(s)).toFixed(2)}%" title="${esc(tk.title)}"></div>`)
+      : h(`<div class="tl-pt ${cls}" style="left:${pct(s || e).toFixed(2)}%" title="${esc(tk.title)} — ${esc(tk.due_date || tk.start_date)}"></div>`);
+    box.append(lane(tk.title, el));
+  }
+  panel.append(h(`<h2 style="margin-top:0">Timeline</h2>`));
+  panel.append(box);
+  panel.append(h(`<div class="muted caption" style="margin:var(--md) 0 var(--huge)">◆ milestone · ▬ task with a start and a due date · ▪ a due date only · the vertical rule is today</div>`));
+}
+
+// -- activity -------------------------------------------------------------- //
+async function renderActivity(panel, pid) {
+  const { activity } = await api("GET", `/api/projects/${pid}/activity`);
+  if (!activity.length) { panel.append(h(`<div class="empty">Nothing has changed yet.</div>`)); return; }
+  panel.append(h(`<div class="muted caption" style="margin-bottom:var(--xxl)">Every state change, newest first. Prose edits — detail, notes, acceptance criteria — are not logged; only the fields people go looking for.</div>`));
+  const tbl = h(`<table class="list"><thead><tr><th>When</th><th>Item</th><th>Change</th></tr></thead><tbody></tbody></table>`);
+  const tb = tbl.querySelector("tbody");
+  for (const a of activity) {
+    const what = a.action === "created" ? `<span class="muted">created</span>`
+      : a.action === "deleted" ? `<span style="color:var(--warn)">deleted</span>`
+      : `${esc(titleize(a.field))}: <span class="muted">${esc(a.old_value || "—")}</span> → ${esc(a.new_value || "—")}`;
+    tb.append(h(`<tr>
+      <td class="mono">${esc(a.at.replace("T", " ").replace("+00:00", ""))}</td>
+      <td><span class="mono">${esc(a.entity_type)}</span> ${esc(a.entity_code)}</td>
+      <td>${what}</td></tr>`));
+  }
+  const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); panel.append(wrap);
 }
 
 // -- traceability --------------------------------------------------------- //

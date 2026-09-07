@@ -54,13 +54,15 @@ RESOURCES: dict[str, tuple[str, tuple[str, ...], str | None, str | None]] = {
     "milestones": ("milestone",
                    ("project_id", "name", "due_date", "status"), None, None),
     "tasks": ("task",
-              ("project_id", "milestone_id", "title", "assignee", "status", "due_date"),
+              ("project_id", "milestone_id", "title", "assignee", "status",
+               "start_date", "due_date"),
               None, None),
     "meetings": ("meeting",
                  ("project_id", "title", "met_on", "attendees", "notes_md"), None, None),
     "action_items": ("action_item",
                      ("project_id", "meeting_id", "description", "owner", "due_date", "status"),
                      None, None),
+    "activity": ("activity", (), None, None),   # read-only; written by _log
     "links": ("link",
               ("project_id", "from_type", "from_id", "to_type", "to_id", "relation"),
               None, None),
@@ -211,7 +213,9 @@ def _create(conn, resource, table, cols, prefix, kind_col, body):
     ph = ", ".join("?" * len(fields))
     cur = conn.execute(
         f"INSERT INTO {table} ({', '.join(fields)}) VALUES ({ph})", vals)
-    return _get(conn, table, cur.lastrowid)
+    row = _get(conn, table, cur.lastrowid)
+    _log(conn, table, "created", row)
+    return row
 
 
 def _update(conn, table, cols, rid, body):
@@ -221,15 +225,24 @@ def _update(conn, table, cols, rid, body):
     have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
     if "updated_at" in have:
         data["updated_at"] = db.now_iso()
+    before = _get(conn, table, rid)
     sets = ", ".join(f"{k} = ?" for k in data)
     conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", list(data.values()) + [rid])
-    return _get(conn, table, rid)
+    row = _get(conn, table, rid)
+    _log(conn, table, "changed", row, before)
+    return row
 
 
 def _delete(conn, table, rid):
-    cur = conn.execute(f"DELETE FROM {table} WHERE id = ?", (rid,))
-    if cur.rowcount == 0:
+    row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (rid,)).fetchone()
+    if not row:
         raise ApiError(404, f"{table} {rid} not found")
+    row = dict(row)
+    # log before the row goes, and only if the project itself survives —
+    # deleting a project cascades its own log away, which is correct
+    if table != "project":
+        _log(conn, table, "deleted", row)
+    conn.execute(f"DELETE FROM {table} WHERE id = ?", (rid,))
 
 
 # -- project sub-resources --------------------------------------------------- #
@@ -254,6 +267,11 @@ def _project_sub(conn, pid, sub, query):
         return _matrix(conn, pid)
     if sub == "export":
         return export_project(conn, pid)
+    if sub == "activity":
+        rows = conn.execute(
+            "SELECT * FROM activity WHERE project_id = ? ORDER BY at DESC, id DESC "
+            "LIMIT ?", (pid, int(query.get("limit", 200)))).fetchall()
+        return {"activity": [dict(r) for r in rows]}
     raise ApiError(404, f"project sub-resource: {sub}")
 
 
@@ -416,6 +434,57 @@ def _harvest_actions(conn, meeting) -> int:
              m.group("owner") or "", m.group("due"), ts, ts))
         made += 1
     return made
+
+
+# Fields whose changes are worth a line in the log. Prose bodies (detail,
+# notes_md, acceptance) are deliberately excluded — logging every keystroke of a
+# textarea buries the state changes that people actually go looking for.
+_TRACKED = {
+    "requirement": ("title", "priority", "kind", "status", "source_id"),
+    "story": ("i_want", "status", "points", "epic"),
+    "test_case": ("title", "status", "last_run"),
+    "raid": ("summary", "kind", "status", "impact", "probability", "owner", "due_date"),
+    "stakeholder": ("name", "role", "influence", "interest", "raci"),
+    "milestone": ("name", "due_date", "status"),
+    "task": ("title", "assignee", "status", "start_date", "due_date", "milestone_id"),
+    "action_item": ("description", "owner", "status", "due_date"),
+    "meeting": ("title", "met_on", "attendees"),
+    "project": ("name", "status", "space", "sponsor", "start_date", "target_date"),
+}
+
+
+def _label(row: dict) -> str:
+    for k in ("code", "name", "title", "summary", "description"):
+        if row.get(k):
+            return str(row[k])[:80]
+    return f"#{row.get('id', '?')}"
+
+
+def _log(conn, table, action, row, before=None):
+    """One row per changed field, so the log reads as a sentence."""
+    fields = _TRACKED.get(table)
+    if not fields:
+        return
+    pid = row.get("project_id") or (row.get("id") if table == "project" else None)
+    if not pid:
+        return
+    ts = db.now_iso()
+    code = _label(row)
+    entries = []
+    if action in ("created", "deleted"):
+        entries.append(("", "", ""))
+    else:
+        for f in fields:
+            old, new = (before or {}).get(f), row.get(f)
+            if old != new and not (old in (None, "") and new in (None, "")):
+                entries.append((f, "" if old is None else str(old),
+                                "" if new is None else str(new)))
+        if not entries:
+            return
+    conn.executemany(
+        "INSERT INTO activity (project_id, entity_type, entity_id, entity_code, "
+        "action, field, old_value, new_value, at) VALUES (?,?,?,?,?,?,?,?,?)",
+        [(pid, table, row.get("id"), code, action, f, o, n, ts) for f, o, n in entries])
 
 
 def _spaces(conn):

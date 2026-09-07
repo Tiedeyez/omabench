@@ -131,6 +131,10 @@ asks. Containment is in the server, not in the caller's discipline.
 | RAID log — risks / assumptions / issues / decisions | ✅ |
 | Stakeholders — register, influence/interest grid, RACI | ✅ |
 | Meetings — notes with `ACTION:` lines harvested into tracked actions | ✅ |
+| Plan — milestones, tasks, and a **timeline** drawn from their dates | ✅ |
+| Inline grid editing — change status/priority in the table, not a dialog | ✅ |
+| Activity log — every state change, with what it was before | ✅ |
+| Export / import — complete, re-importable, links intact | ✅ |
 | Reports — charter, register, traceability, RAID, stakeholders, status, **BRD** | ✅ |
 | Omarchy theme + tailnet + systemd integrations | ✅ |
 | Substrate integration — inherit to the OKE | planned |

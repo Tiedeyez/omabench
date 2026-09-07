@@ -222,6 +222,32 @@ MIGRATIONS: list[str] = [
     ALTER TABLE project ADD COLUMN space TEXT NOT NULL DEFAULT 'personal';
     CREATE INDEX idx_project_space ON project(space);
     """,
+    # 3 — activity: what changed, when, and from what.
+    #
+    # Smartsheet keeps cell history and Jira keeps an issue history for the same
+    # reason a BA needs one: "when did REQ-003 become in-progress, and what was
+    # it before?" is a question the current row cannot answer. One row per
+    # changed field, so the log reads as a sentence rather than a JSON blob.
+    """
+    CREATE TABLE activity (
+        id            INTEGER PRIMARY KEY,
+        project_id    INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+        entity_type   TEXT NOT NULL,        -- requirement | raid | task | ...
+        entity_id     INTEGER NOT NULL,
+        entity_code   TEXT NOT NULL DEFAULT '',   -- REQ-003, so the log survives deletion
+        action        TEXT NOT NULL,        -- created | changed | deleted
+        field         TEXT NOT NULL DEFAULT '',
+        old_value     TEXT NOT NULL DEFAULT '',
+        new_value     TEXT NOT NULL DEFAULT '',
+        at            TEXT NOT NULL
+    );
+    CREATE INDEX idx_activity_project ON activity(project_id, at DESC);
+    CREATE INDEX idx_activity_entity  ON activity(entity_type, entity_id);
+    """,
+    # 4 — a task needs a start to be a bar rather than a point on the timeline.
+    """
+    ALTER TABLE task ADD COLUMN start_date TEXT;
+    """,
 ]
 
 PRIVATE_SPACE = "personal"

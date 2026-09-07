@@ -4,6 +4,29 @@ Every release here is a real `git log` you can read yourself.
 
 ## Unreleased
 
+Studied against Smartsheet, Jira and Azure DevOps, then took the three things
+that were actually missing rather than the ones that demo well.
+
+- **Inline cell editing.** Smartsheet's central idea is that the grid *is* the
+  editor. A modal per row is fine for authoring one requirement and punishing
+  for walking fifty and flipping a status. Priority, status, impact, influence
+  and interest now edit in place — click the cell, or land on it with the
+  keyboard. `Enter` commits, `Escape` abandons. The row sheet still exists for
+  the prose.
+- **Timeline** on the Plan tab. Milestones draw as diamonds, tasks with a start
+  *and* a due date draw as bars, and a task with only a due date draws as the
+  point it actually is rather than inventing a duration nobody entered. Tick
+  granularity follows the span — days, weeks or months — because a fortnight-long
+  plan crosses no month boundary and a month-ticked axis would be blank. Tasks
+  gained `start_date` (migration 4) to make this honest.
+- **Activity log** (migration 3). Smartsheet keeps cell history and Jira keeps
+  an issue history for the same reason a BA needs one: *"when did REQ-003 become
+  in-progress, and what was it before?"* was unanswerable. One row per changed
+  field, so the log reads as a sentence. Prose bodies — detail, notes,
+  acceptance criteria — are deliberately **not** logged: recording every
+  keystroke of a textarea buries the state changes people actually look for.
+
+
 - **Milestones and tasks** have a screen at last — they had schema and showed up
   in the charter and status report, but there was no way to add one. Both live
   on one **Plan** tab, because a task without its milestone is half a thought.
