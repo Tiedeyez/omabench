@@ -87,23 +87,71 @@ $("#modal").onclick = (e) => { if (e.target.id === "modal") closeModal(); };
 $("#home").onclick = () => { location.hash = "#/"; };
 
 // -- views --
+let space = "";   // "" = every space
+
 async function viewProjects() {
-  const list = await api("GET", "/api/projects");
+  const [list, spaces] = await Promise.all([
+    api("GET", "/api/projects"),
+    api("GET", "/api/spaces"),
+  ]);
   app.innerHTML = "";
   app.append(h(`<div class="row between"><h1>Projects</h1><button class="primary" id="np">New project</button></div>`));
+
+  // Space switcher. `personal` never leaves this machine; the others each have
+  // a shareable digest the group can pull.
+  if (spaces.length > 1 || (spaces[0] && !spaces[0].private)) {
+    const bar = h(`<div class="row" style="margin:var(--xxl) 0 var(--lg)"></div>`);
+    const chip = (key, label, sub) => {
+      const on = space === key;
+      const b = h(`<button class="pill"${on ? ' style="border-color:var(--accent);color:var(--text)"' : ""}>${esc(label)}${sub ? ` <span class="muted">${sub}</span>` : ""}</button>`);
+      b.onclick = () => { space = key; viewProjects(); };
+      return b;
+    };
+    bar.append(chip("", "all", list.length));
+    for (const s of spaces) {
+      bar.append(chip(s.key, s.private ? `${s.key} · private` : s.key, s.projects));
+    }
+    app.append(bar);
+    const cur = spaces.find(s => s.key === space);
+    if (cur && !cur.private) {
+      const row = h(`<div class="row between" style="margin-bottom:var(--xxl)"><span class="muted caption">shared space — the group can pull this digest</span><button class="ghost" id="dg">View shared digest</button></div>`);
+      app.append(row);
+      $("#dg").onclick = () => { location.hash = `#/s/${space}`; };
+    }
+  }
+
   $("#np").onclick = () => modal("New project", [
     { name: "name", label: "Name" },
     { name: "summary", label: "One-line summary" },
+    { name: "space", label: "Space", type: "select",
+      options: [...new Set(["personal", ...spaces.map(s => s.key)])],
+      value: space || "personal",
+      hint: "personal stays on this machine; any other space has a digest the group can read." },
   ], async (d) => { const p = await api("POST", "/api/projects", d); location.hash = `#/p/${p.id}`; });
 
-  if (!list.length) { app.append(h(`<div class="empty">No projects yet. Create one to begin.</div>`)); return; }
+  const shown = space ? list.filter(p => p.space === space) : list;
+  if (!shown.length) { app.append(h(`<div class="empty">No projects here yet.</div>`)); return; }
   const cards = h(`<div class="cards"></div>`);
-  for (const p of list) {
-    const c = h(`<div class="card"><h3>${esc(p.name)}</h3><div class="sub">${esc(p.summary || "—")}</div><div class="row" style="margin-top:10px"><span class="pill ${esc(p.status)}">${esc(p.status)}</span><span class="mono">${esc(p.key)}</span></div></div>`);
+  for (const p of shown) {
+    const badge = p.space && p.space !== "personal"
+      ? `<span class="pill" style="border-color:var(--accent)">${esc(p.space)}</span>` : "";
+    const c = h(`<div class="card"><h3>${esc(p.name)}</h3><div class="sub">${esc(p.summary || "—")}</div><div class="row" style="margin-top:10px"><span class="pill ${esc(p.status)}">${esc(p.status)}</span>${badge}<span class="mono">${esc(p.key)}</span></div></div>`);
     c.onclick = () => { location.hash = `#/p/${p.id}`; };
     cards.append(c);
   }
   app.append(cards);
+}
+
+async function viewSpaceDigest(key) {
+  const d = await api("GET", `/api/spaces/${key}/digest`);
+  app.innerHTML = "";
+  app.append(h(`<div class="crumbs"><a href="#/">Projects</a> / ${esc(key)} digest</div>`));
+  app.append(h(`<div class="row between" style="margin-bottom:var(--xxl)"><h1>${esc(key)} — shared digest</h1><button class="ghost" id="copy">Copy Markdown</button></div>`));
+  app.append(h(`<div class="muted caption" style="margin-bottom:var(--xxl)">This is exactly what the group sees. Personal projects are never included.</div>`));
+  const box = h(`<div class="doc"></div>`);
+  box.innerHTML = md(d.body_md);
+  app.append(box);
+  $("#copy").onclick = () => navigator.clipboard?.writeText(d.body_md);
 }
 
 const STATUSES = ["discovery", "active", "on_hold", "delivered", "closed"];
@@ -132,6 +180,8 @@ async function viewProject(id, tab) {
     { name: "name", label: "Name", value: p.name },
     { name: "summary", label: "Summary", value: p.summary },
     { name: "status", label: "Status", type: "select", options: STATUSES, value: p.status },
+    { name: "space", label: "Space", value: p.space || "personal",
+      hint: "personal stays on this machine; any other name becomes a shared space with its own digest." },
     { name: "sponsor", label: "Sponsor", value: p.sponsor },
     { name: "problem", label: "Problem statement", type: "textarea", value: p.problem },
     { name: "objectives", label: "Objectives & success measures", type: "textarea", value: p.objectives },
@@ -243,6 +293,7 @@ async function renderRequirements(panel, pid) {
 function route() {
   const m = (location.hash || "#/").slice(1).split("/").filter(Boolean);
   if (m[0] === "p" && m[1]) return viewProject(m[1], m[2]).catch(showErr);
+  if (m[0] === "s" && m[1]) return viewSpaceDigest(m[1]).catch(showErr);
   return viewProjects().catch(showErr);
 }
 function showErr(e) { app.innerHTML = `<div class="err">${esc(e.message)}</div>`; }

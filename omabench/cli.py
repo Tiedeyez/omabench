@@ -103,6 +103,19 @@ def cmd_reqs(args):
         print(f"{r['code']}  [{r['priority']:<6}] {r['status']:<11}  {r['title']}")
 
 
+def cmd_spaces(args):
+    conn = _conn(args)
+    for s in _api(conn, "GET", "/api/spaces"):
+        tag = "private" if s["private"] else "shared"
+        print(f"{s['key']:<16} {s['projects']:>3} projects  {s['active']:>3} active  [{tag}]")
+
+
+def cmd_digest(args):
+    """The shareable roll-up for one space. Refuses the private space."""
+    conn = _conn(args)
+    print(_api(conn, "GET", f"/api/spaces/{args.space}/digest")["body_md"])
+
+
 def cmd_tailscale(args):
     from .integrations import tailscale as ts
     if args.action == "status":
@@ -178,6 +191,12 @@ def build_parser() -> argparse.ArgumentParser:
     rl = sub.add_parser("reqs", help="list requirements for a project")
     rl.add_argument("project")
     rl.set_defaults(func=cmd_reqs)
+
+    sub.add_parser("spaces", help="list spaces and which are shareable").set_defaults(func=cmd_spaces)
+
+    dg = sub.add_parser("digest", help="shareable roll-up for one space (never 'personal')")
+    dg.add_argument("space")
+    dg.set_defaults(func=cmd_digest)
 
     t = sub.add_parser("tailscale", help="expose the web UI on your tailnet (tailnet-only)")
     t.add_argument("action", choices=["serve", "status", "off"])

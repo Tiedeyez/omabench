@@ -30,7 +30,8 @@ class ApiError(Exception):
 RESOURCES: dict[str, tuple[str, tuple[str, ...], str | None, str | None]] = {
     "projects": ("project",
                  ("key", "name", "summary", "status", "problem", "objectives",
-                  "scope_in", "scope_out", "sponsor", "start_date", "target_date"),
+                  "scope_in", "scope_out", "sponsor", "start_date", "target_date",
+                  "space"),
                  None, None),
     "stakeholders": ("stakeholder",
                      ("project_id", "name", "role", "org", "influence", "interest",
@@ -87,6 +88,27 @@ def _route(method, path, query, body, conn):
     if path == "/api/theme":
         from .integrations import omarchy
         return 200, omarchy.tokens()
+
+    # -- spaces ---------------------------------------------------------- #
+    # `/api/spaces`                 what spaces exist
+    # `/api/spaces/<key>/digest`    a shareable status roll-up for one space
+    #
+    # The digest is the ONLY endpoint a shared surface is given, and it refuses
+    # the private space by name. Containment lives here, in the server, so a
+    # bug or an injected instruction on the far side of a group chat still
+    # cannot reach personal work.
+    if path == "/api/spaces":
+        return 200, _spaces(conn)
+    m_sp = re.fullmatch(r"/api/spaces/([A-Za-z0-9_-]{1,40})/digest", path)
+    if m_sp:
+        key = m_sp.group(1)
+        if key == db.PRIVATE_SPACE:
+            raise ApiError(403, f"the '{db.PRIVATE_SPACE}' space is private and "
+                                f"is never served through a shared digest")
+        if not conn.execute("SELECT 1 FROM project WHERE space = ? LIMIT 1",
+                            (key,)).fetchone():
+            raise ApiError(404, f"no space named '{key}'")
+        return 200, {"space": key, "body_md": reports.space_digest(conn, key)}
 
     m = _PATH.match(path)
     if not m:
@@ -194,6 +216,15 @@ def _project_sub(conn, pid, sub, query):
     if sub == "register":
         return {"kind": "register", "body_md": reports.requirements_register(conn, pid)}
     raise ApiError(404, f"project sub-resource: {sub}")
+
+
+def _spaces(conn):
+    rows = conn.execute(
+        "SELECT space, COUNT(*) n, SUM(status = 'active') active "
+        "FROM project GROUP BY space ORDER BY space = ? DESC, space",
+        (db.PRIVATE_SPACE,)).fetchall()
+    return [{"key": r["space"], "projects": r["n"], "active": r["active"] or 0,
+             "private": r["space"] == db.PRIVATE_SPACE} for r in rows]
 
 
 def _project_summary(conn, pid):

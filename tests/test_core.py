@@ -81,7 +81,45 @@ def run():
     ok(st, conn.execute("SELECT COUNT(*) FROM requirement").fetchone()[0] == 0, "cascade delete")
 
     theme_tokens()
+    spaces_are_contained()
     print("all core tests passed")
+
+
+def spaces_are_contained():
+    """The private space must never be reachable through a shared digest."""
+    conn, _ = fresh()
+    st, mine = handle("POST", "/api/projects", {}, {"name": "Private Thing"}, conn)
+    assert mine["space"] == "personal", mine
+    st, ours = handle("POST", "/api/projects", {},
+                      {"name": "Group Thing", "space": "hivemind"}, conn)
+    ok(st, ours["space"] == "hivemind", "project lands in a named space")
+    handle("POST", "/api/raid", {}, {"project_id": ours["id"], "kind": "issue",
+                                     "summary": "Shared blocker"}, conn)
+    handle("POST", "/api/raid", {}, {"project_id": mine["id"], "kind": "issue",
+                                     "summary": "SECRET blocker"}, conn)
+
+    # the private space is refused by name, not merely filtered
+    st, e = handle("GET", "/api/spaces/personal/digest", {}, None, conn)
+    ok(st, st == 403 and "private" in e["error"], "personal digest is refused")
+
+    # a shared digest carries only its own space's work
+    st, d = handle("GET", "/api/spaces/hivemind/digest", {}, None, conn)
+    ok(st, st == 200, "shared digest served")
+    body = d["body_md"]
+    assert "Group Thing" in body and "Shared blocker" in body, body
+    assert "Private Thing" not in body and "SECRET" not in body, body
+
+    # unknown space is a 404, not an empty leak
+    st, _e = handle("GET", "/api/spaces/nope/digest", {}, None, conn)
+    ok(st, st == 404, "unknown space 404s")
+
+    st, sp = handle("GET", "/api/spaces", {}, None, conn)
+    keys = {s["key"]: s["private"] for s in sp}
+    ok(st, keys == {"personal": True, "hivemind": False}, "space listing flags private")
+
+    # scoping the plain project list still works
+    st, lst = handle("GET", "/api/projects", {"space": "hivemind"}, None, conn)
+    ok(st, len(lst) == 1 and lst[0]["name"] == "Group Thing", "project list scoped by space")
 
 
 def theme_tokens():

@@ -212,7 +212,19 @@ MIGRATIONS: list[str] = [
     CREATE INDEX idx_link_from           ON link(from_type, from_id);
     CREATE INDEX idx_link_to             ON link(to_type, to_id);
     """,
+    # 2 — spaces: which audience a project belongs to.
+    #
+    # `personal` is reserved and never leaves this machine: the space-scoped
+    # digest endpoint refuses it outright, so a shared surface (the Telegram
+    # group bot) cannot reach private work even if it asks for it. Any other
+    # value is a shared space, named by whoever is in it.
+    """
+    ALTER TABLE project ADD COLUMN space TEXT NOT NULL DEFAULT 'personal';
+    CREATE INDEX idx_project_space ON project(space);
+    """,
 ]
+
+PRIVATE_SPACE = "personal"
 
 
 def connect(path: Path | None = None) -> sqlite3.Connection:
