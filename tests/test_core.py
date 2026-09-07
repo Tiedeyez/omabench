@@ -65,6 +65,17 @@ def run():
     st, lst = handle("GET", "/api/requirements", {"project_id": str(pid)}, None, conn)
     ok(st, len(lst) == 2, "scoped list")
 
+    # column filter on list
+    st, lst = handle("GET", "/api/requirements", {"project_id": str(pid), "priority": "must"}, None, conn)
+    ok(st, len(lst) == 1 and lst[0]["code"] == "REQ-001", "priority filter")
+
+    # requirements register doc, ordered by MoSCoW
+    handle("PATCH", f"/api/requirements/{r1['id']}", {}, {"acceptance": "Given a user, When they request reset, Then an email is sent."}, conn)
+    st, d = handle("GET", f"/api/projects/{pid}/register", {}, None, conn)
+    ok(st, "# Requirements Register" in d["body_md"]
+       and d["body_md"].index("REQ-001") < d["body_md"].index("REQ-002")
+       and "Acceptance criteria" in d["body_md"], "requirements register")
+
     # delete cascades
     st, _ = handle("DELETE", f"/api/projects/{pid}", {}, None, conn)
     ok(st, conn.execute("SELECT COUNT(*) FROM requirement").fetchone()[0] == 0, "cascade delete")

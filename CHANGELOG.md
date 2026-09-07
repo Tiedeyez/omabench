@@ -4,6 +4,17 @@ Every release here is a real `git log` you can read yourself.
 
 ## Unreleased
 
+- **Requirements module.** A per-project register — capture requirements with a
+  MoSCoW priority, type (functional / nonfunctional / business / transition /
+  constraint), status workflow (proposed → approved → in_progress → delivered →
+  verified, plus rejected / deferred), rationale, acceptance criteria, and the
+  stakeholder who raised it. Filterable table in the project view; add / edit /
+  delete inline.
+- **Requirements Register** generated document (`project register` on the CLI,
+  the Register tab in the UI) — a MoSCoW-ordered table plus the detail and
+  acceptance criteria for every requirement that has them.
+- List endpoints now take any column as an `=` filter
+  (`/api/requirements?project_id=1&priority=must&status=approved`).
 - **Tailscale integration** (`omabench tailscale serve|status|off`). Mounts the
   loopback server on the tailnet at `https://<host>/bench` via
   `tailscale serve --set-path` — tailnet-only, never Funnel. No-ops with a clear

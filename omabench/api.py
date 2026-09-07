@@ -116,12 +116,20 @@ def _route(method, path, query, body, conn):
 
 # -- generic CRUD --------------------------------------------------------- #
 def _list(conn, table, query):
-    where, args = "", []
-    pid = query.get("project_id")
-    if pid and _has_column(conn, table, "project_id"):
-        where = " WHERE project_id = ?"
-        args.append(int(pid))
-    order = " ORDER BY code" if _has_column(conn, table, "code") else " ORDER BY id"
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+    clauses, args = [], []
+    if "project_id" in cols and query.get("project_id"):
+        clauses.append("project_id = ?")
+        args.append(int(query["project_id"]))
+    # any other query key that names a real column is an equality filter
+    for k, v in query.items():
+        if k in ("project_id", "order", "limit"):
+            continue
+        if k in cols:
+            clauses.append(f"{k} = ?")
+            args.append(v)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    order = " ORDER BY code" if "code" in cols else " ORDER BY id"
     rows = conn.execute(f"SELECT * FROM {table}{where}{order}", args).fetchall()
     return [dict(r) for r in rows]
 
@@ -179,6 +187,8 @@ def _project_sub(conn, pid, sub, query):
         return {"kind": "charter", "body_md": reports.charter(conn, pid)}
     if sub == "status":
         return {"kind": "status", "body_md": reports.status_report(conn, pid)}
+    if sub == "register":
+        return {"kind": "register", "body_md": reports.requirements_register(conn, pid)}
     raise ApiError(404, f"project sub-resource: {sub}")
 
 

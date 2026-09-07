@@ -46,7 +46,7 @@ function md(src) {
 }
 
 // -- modal form --
-function modal(title, fields, onSubmit) {
+function modal(title, fields, onSubmit, opts = {}) {
   const body = $("#modal-body");
   $("#modal-title").textContent = title;
   body.innerHTML = "";
@@ -54,14 +54,22 @@ function modal(title, fields, onSubmit) {
   for (const f of fields) {
     form.append(h(`<label>${esc(f.label)}</label>`));
     let el;
-    if (f.type === "textarea") el = h(`<textarea name="${f.name}"></textarea>`);
-    else if (f.type === "select") el = h(`<select name="${f.name}">${f.options.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("")}</select>`);
-    else el = h(`<input name="${f.name}" type="${f.type || "text"}">`);
+    if (f.type === "textarea") el = h(`<textarea name="${f.name}"${f.rows ? ` rows="${f.rows}"` : ""}></textarea>`);
+    else if (f.type === "select") {
+      const opts = f.options.map(o => (typeof o === "object" ? o : { value: o, label: o }));
+      el = h(`<select name="${f.name}">${opts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("")}</select>`);
+    }
+    else el = h(`<input name="${f.name}" type="${f.type || "text"}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ""}>`);
     if (f.value != null) el.value = f.value;
     form.append(el);
+    if (f.hint) form.append(h(`<div class="muted" style="font-size:11px;margin-top:2px">${esc(f.hint)}</div>`));
   }
   const err = h(`<div class="err" hidden></div>`);
-  const actions = h(`<div class="row" style="margin-top:16px"><button class="primary" type="submit">Save</button><button type="button" class="ghost" id="modal-cancel">Cancel</button></div>`);
+  const actions = h(`<div class="row between" style="margin-top:16px"><div class="row"><button class="primary" type="submit">Save</button><button type="button" class="ghost" id="modal-cancel">Cancel</button></div></div>`);
+  if (opts.extra) {
+    if (opts.onExtra) opts.extra.onclick = opts.onExtra;
+    actions.append(opts.extra);
+  }
   form.append(err, actions);
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -99,9 +107,14 @@ async function viewProjects() {
 }
 
 const STATUSES = ["discovery", "active", "on_hold", "delivered", "closed"];
+const MOSCOW = ["must", "should", "could", "wont"];
+const REQ_KINDS = ["functional", "nonfunctional", "business", "transition", "constraint"];
+const REQ_STATUS = ["proposed", "approved", "in_progress", "delivered", "verified", "rejected", "deferred"];
+const TABS = ["overview", "requirements", "charter", "status", "register"];
+const TAB_LABEL = { register: "Register", requirements: "Requirements" };
 
 async function viewProject(id, tab) {
-  tab = tab || "overview";
+  tab = TABS.includes(tab) ? tab : "overview";
   const s = await api("GET", `/api/projects/${id}/summary`);
   const p = s.project, c = s.counts;
   app.innerHTML = "";
@@ -110,7 +123,7 @@ async function viewProject(id, tab) {
   app.append(h(`<div class="muted" style="margin-bottom:4px">${esc(p.summary || "")}</div>`));
 
   const tabs = h(`<div class="tabs">
-    ${["overview", "charter", "status"].map(t => `<button data-t="${t}" class="${t === tab ? "on" : ""}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
+    ${TABS.map(t => `<button data-t="${t}" class="${t === tab ? "on" : ""}">${TAB_LABEL[t] || t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
   </div>`);
   tabs.querySelectorAll("button").forEach(b => b.onclick = () => { location.hash = `#/p/${id}/${b.dataset.t}`; });
   app.append(tabs);
@@ -136,7 +149,9 @@ async function viewProject(id, tab) {
       ["stories", "stories"], ["risks_open", "open risks"], ["issues_open", "open issues"],
       ["stakeholders", "stakeholders"], ["actions_open", "open actions"], ["milestones", "milestones"]];
     panel.append(h(`<div class="stats">${keys.map(([k, lbl]) => `<div class="stat"><div class="n">${c[k] ?? 0}</div><div class="k">${lbl}</div></div>`).join("")}</div>`));
-    panel.append(h(`<p class="muted" style="margin-top:20px">Modules land here as they ship — Requirements next. For now, fill the charter and check the generated docs.</p>`));
+    panel.append(h(`<p class="muted" style="margin-top:20px">Fill the charter, capture requirements, and the generated docs stay in sync.</p>`));
+  } else if (tab === "requirements") {
+    await renderRequirements(panel, id);
   } else {
     const doc = await api("GET", `/api/projects/${id}/${tab}`);
     const box = h(`<div class="doc"></div>`);
@@ -145,6 +160,81 @@ async function viewProject(id, tab) {
     panel.append(box);
     $("#copy").onclick = () => navigator.clipboard?.writeText(doc.body_md);
   }
+}
+
+// -- requirements module --
+const reqFilter = { priority: "", status: "" };
+
+async function renderRequirements(panel, pid) {
+  const [rows, sh] = await Promise.all([
+    api("GET", `/api/requirements?project_id=${pid}`),
+    api("GET", `/api/stakeholders?project_id=${pid}`),
+  ]);
+  const sourceOpts = [{ value: "", label: "— none —" }, ...sh.map(s => ({ value: String(s.id), label: s.name }))];
+  const sourceName = (rid) => sh.find(s => String(s.id) === String(rid))?.name || "—";
+
+  const fields = (r = {}) => [
+    { name: "title", label: "Requirement (one line)", value: r.title || "" },
+    { name: "priority", label: "Priority (MoSCoW)", type: "select", options: MOSCOW, value: r.priority || "should" },
+    { name: "kind", label: "Type", type: "select", options: REQ_KINDS, value: r.kind || "functional" },
+    { name: "status", label: "Status", type: "select", options: REQ_STATUS, value: r.status || "proposed" },
+    { name: "detail", label: "Detail", type: "textarea", value: r.detail || "" },
+    { name: "rationale", label: "Rationale / why", type: "textarea", value: r.rationale || "" },
+    { name: "acceptance", label: "Acceptance criteria", type: "textarea", rows: 4, value: r.acceptance || "", hint: "Given / When / Then, or a checklist." },
+    { name: "source_id", label: "Raised by", type: "select", options: sourceOpts, value: r.source_id != null ? String(r.source_id) : "" },
+  ];
+  const clean = (d) => { if (d.source_id === "") d.source_id = null; return d; };
+
+  panel.append(h(`<div class="row between">
+    <div class="row" id="filters"></div>
+    <button class="primary" id="add-req">Add requirement</button>
+  </div>`));
+  const filters = $("#filters", panel);
+  const chip = (group, val, label) => {
+    const on = reqFilter[group] === val;
+    const b = h(`<button class="pill" style="${on ? "border-color:var(--accent);color:var(--text)" : ""}">${esc(label)}</button>`);
+    b.onclick = () => { reqFilter[group] = on ? "" : val; route(); };
+    return b;
+  };
+  filters.append(h(`<span class="muted" style="font-size:11px">priority</span>`));
+  MOSCOW.forEach(v => filters.append(chip("priority", v, v)));
+  filters.append(h(`<span class="muted" style="font-size:11px;margin-left:8px">status</span>`));
+  ["proposed", "approved", "in_progress", "verified"].forEach(v => filters.append(chip("status", v, v.replace("_", " "))));
+
+  let shown = rows;
+  if (reqFilter.priority) shown = shown.filter(r => r.priority === reqFilter.priority);
+  if (reqFilter.status) shown = shown.filter(r => r.status === reqFilter.status);
+
+  const add = $("#add-req", panel);
+  add.onclick = () => modal("New requirement", fields(), async (d) => {
+    await api("POST", "/api/requirements", clean({ ...d, project_id: pid })); route();
+  });
+
+  if (!rows.length) { panel.append(h(`<div class="empty">No requirements yet. Add the first.</div>`)); return; }
+
+  const tbl = h(`<table class="list"><thead><tr>
+    <th>ID</th><th>Priority</th><th>Type</th><th>Status</th><th>Requirement</th><th>Raised by</th>
+  </tr></thead><tbody></tbody></table>`);
+  const tb = tbl.querySelector("tbody");
+  for (const r of shown) {
+    const tr = h(`<tr style="cursor:pointer">
+      <td class="mono">${esc(r.code)}</td>
+      <td><span class="pill">${esc(r.priority)}</span></td>
+      <td>${esc(r.kind)}</td>
+      <td>${esc(r.status.replace("_", " "))}</td>
+      <td>${esc(r.title)}</td>
+      <td class="muted">${esc(sourceName(r.source_id))}</td>
+    </tr>`);
+    tr.onclick = () => modal(`${r.code} — edit`, fields(r), async (d) => {
+      await api("PATCH", `/api/requirements/${r.id}`, clean(d)); route();
+    }, {
+      extra: h(`<button type="button" class="danger" id="del-req">Delete</button>`),
+      onExtra: async () => { if (confirm(`Delete ${r.code}?`)) { await api("DELETE", `/api/requirements/${r.id}`); closeModal(); route(); } },
+    });
+    tb.append(tr);
+  }
+  panel.append(tbl);
+  panel.append(h(`<div class="muted" style="margin-top:10px;font-size:12px">${shown.length} of ${rows.length} shown · <a href="#/p/${pid}/register">view register</a></div>`));
 }
 
 // -- router --

@@ -57,8 +57,8 @@ integration layer are on the way — see [CHANGELOG.md](CHANGELOG.md).
 
 | Module | State |
 |---|---|
-| Projects — charter, scope, milestones, status rollup | ✅ v0.1 |
-| Requirements — REQ register, MoSCoW, acceptance criteria | schema in, UI next |
+| Projects — charter, scope, milestones, status rollup | ✅ |
+| Requirements — REQ register, MoSCoW, type, status, acceptance criteria | ✅ |
 | Traceability — requirements ↔ stories ↔ tests + matrix | schema in |
 | RAID log — risks / assumptions / issues / decisions | schema in |
 | Stakeholders — register, influence/interest, RACI | schema in |
