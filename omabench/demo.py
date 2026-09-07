@@ -117,6 +117,34 @@ MILESTONES = [
     ("Pilot with 5% of traffic", "2026-12-01", "planned"),
 ]
 
+# (title, assignee, milestone name or None, start, due, status)
+TASKS = [
+    ("Canonical reason-code list", "F. Iyer", None, "2026-09-01", "2026-09-09", "done"),
+    ("Mobile layout test", "R. Okonkwo", None, None, "2026-09-11", "blocked"),
+    ("Write amend-and-cancel test case", "R. Okonkwo", None, "2026-09-08", "2026-09-11", "blocked"),
+    ("Refund parsing", "M. Lindqvist", None, "2026-09-10", "2026-09-22", "doing"),
+    ("Warehouse credit flow", "R. Okonkwo", None, "2026-09-23", "2026-10-08", "todo"),
+    ("Inventory reconciliation", "D. Ashworth", None, "2026-10-09", "2026-10-30", "todo"),
+    ("Carrier integration", "M. Lindqvist", "Carrier integration week", "2026-11-02", "2026-11-11", "todo"),
+    ("Pilot ramp", "S. Baptiste", "Pilot with 5% of traffic", "2026-11-16", "2026-11-27", "todo"),
+    # parallel to the long chain, with slack — stays off the critical path
+    ("Draft pilot comms", "M. Lindqvist", None, "2026-09-15", "2026-10-06", "todo"),
+    ("Support runbook", "M. Lindqvist", None, "2026-10-07", "2026-10-24", "todo"),
+]
+
+# (dependent task index, dependency task index) — "can't start until that one finishes"
+TASKS_DEPS = [
+    (3, 0),    # Refund parsing ← canonical reason codes
+    (4, 3),    # Warehouse credit ← Refund parsing
+    (5, 4),    # Inventory ← Warehouse credit
+    (6, 5),    # Carrier integration ← Inventory
+    (7, 6),    # Pilot ramp ← Carrier integration
+    (2, 3),    # test case starts before Refund parsing is due → a real schedule conflict
+    (8, 3),    # Draft pilot comms ← Refund parsing
+    (9, 8),    # Support runbook ← Draft pilot comms
+    (7, 9),    # Pilot ramp ← Support runbook  (parallel branch, shorter → slack)
+]
+
 MEETING_NOTES = """Weekly steering, week 6.
 
 Volume baseline confirmed at 38% of contacts. R. Okonkwo walked the traceability
@@ -179,9 +207,20 @@ def seed(conn) -> dict:
             project_id=pid, kind=kind, summary=summary, probability=prob,
             impact=impact, status=status, response=response, owner=owner, due_date=due))
 
+    ms_ids = {}
     for name, due, status in MILESTONES:
-        _c(conn, "POST", "/api/milestones", dict(
-            project_id=pid, name=name, due_date=due, status=status))
+        ms_ids[name] = _c(conn, "POST", "/api/milestones", dict(
+            project_id=pid, name=name, due_date=due, status=status))["id"]
+
+    task_rows = [_c(conn, "POST", "/api/tasks", dict(
+        project_id=pid, title=title, assignee=assignee,
+        milestone_id=ms_ids.get(ms_name), start_date=start, due_date=due, status=status))
+        for title, assignee, ms_name, start, due, status in TASKS]
+
+    for dep_idx, base_idx in TASKS_DEPS:
+        _c(conn, "POST", "/api/links", dict(
+            project_id=pid, from_type="task", from_id=task_rows[dep_idx]["id"],
+            to_type="task", to_id=task_rows[base_idx]["id"], relation="depends_on"))
 
     _c(conn, "POST", "/api/meetings", dict(
         project_id=pid, met_on="2026-09-08", title="Weekly steering — week 6",

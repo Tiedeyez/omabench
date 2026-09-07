@@ -85,6 +85,7 @@ def run():
     traceability()
     meeting_actions()
     export_round_trip()
+    task_dependencies()
     print("all core tests passed")
 
 
@@ -231,6 +232,40 @@ def spaces_are_contained():
     # scoping the plain project list still works
     st, lst = handle("GET", "/api/projects", {"space": "hivemind"}, None, conn)
     ok(st, len(lst) == 1 and lst[0]["name"] == "Group Thing", "project list scoped by space")
+
+
+def task_dependencies():
+    """depends_on must be task→task and must not be self-referential — the
+    timeline's critical path assumes exactly that shape."""
+    conn, _ = fresh()
+    st, p = handle("POST", "/api/projects", {}, {"name": "Deps"}, conn)
+    pid = p["id"]
+    st, a = handle("POST", "/api/tasks", {}, {"project_id": pid, "title": "Alpha", "status": "todo"}, conn)
+    st, b = handle("POST", "/api/tasks", {}, {"project_id": pid, "title": "Beta", "status": "todo"}, conn)
+    ok(st, st == 201 and a["id"] != b["id"], "tasks created")
+
+    st, l = handle("POST", "/api/links", {}, dict(
+        project_id=pid, from_type="task", from_id=a["id"],
+        to_type="task", to_id=b["id"], relation="depends_on"), conn)
+    ok(st, st == 201, "depends_on task→task accepted")
+
+    st, e = handle("POST", "/api/links", {}, dict(
+        project_id=pid, from_type="task", from_id=a["id"],
+        to_type="task", to_id=a["id"], relation="depends_on"), conn)
+    ok(st, st == 422 and "itself" in e["error"], "self-dependency refused")
+
+    st, e = handle("POST", "/api/links", {}, dict(
+        project_id=pid, from_type="requirement", from_id=1,
+        to_type="task", to_id=a["id"], relation="depends_on"), conn)
+    ok(st, st == 422 and "task→task" in e["error"], "non-task source refused")
+
+    st, e = handle("POST", "/api/links", {}, dict(
+        project_id=pid, from_type="task", from_id=a["id"],
+        to_type="milestone", to_id=1, relation="depends_on"), conn)
+    ok(st, st == 422 and "task→task" in e["error"], "non-task target refused")
+
+    st, lk = handle("GET", "/api/links", {"project_id": str(pid)}, None, conn)
+    ok(st, len(lk) == 1 and lk[0]["relation"] == "depends_on", "only the valid edge stored")
 
 
 def theme_tokens():

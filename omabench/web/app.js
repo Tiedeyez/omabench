@@ -62,13 +62,18 @@ function modal(title, fields, onSubmit, opts = {}) {
     if (f.type === "static") { form.append(h(`<div style="margin-top:var(--xxl)">${f.html}</div>`)); continue; }
     form.append(h(`<label>${esc(f.label)}</label>`));
     let el;
-    if (f.type === "textarea") el = h(`<textarea name="${f.name}"${f.rows ? ` rows="${f.rows}"` : ""}></textarea>`);
+    if (f.type === "links") {
+      el = h(`<div class="chklist">${(f.options || []).map(o =>
+        `<label class="chk"><input type="checkbox" name="${esc(f.name)}" value="${o.id}"${(f.value || []).includes(o.id) ? " checked" : ""}>` +
+        `<span>${esc(o.label)}${o.done ? ` <span class="muted">· done</span>` : ""}</span></label>`).join("")
+        || `<span class="muted">Nothing to choose from yet.</span>`}</div>`);
+    } else if (f.type === "textarea") el = h(`<textarea name="${f.name}"${f.rows ? ` rows="${f.rows}"` : ""}></textarea>`);
     else if (f.type === "select") {
       const opts2 = f.options.map(o => (typeof o === "object" ? o : { value: o, label: titleize(o) }));
       el = h(`<select name="${f.name}">${opts2.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("")}</select>`);
     }
     else el = h(`<input name="${f.name}" type="${f.type || "text"}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ""}>`);
-    if (f.value != null) el.value = f.value;
+    if (f.type !== "links" && f.value != null) el.value = f.value;
     form.append(el);
     if (f.hint) form.append(h(`<div class="muted caption" style="margin-top:var(--xxs)">${esc(f.hint)}</div>`));
   }
@@ -82,6 +87,8 @@ function modal(title, fields, onSubmit, opts = {}) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(form).entries());
+    for (const f of fields) if (f.type === "links")
+      data[f.name] = [...form.querySelectorAll(`[name="${f.name}"]:checked`)].map(el2 => Number(el2.value));
     try { await onSubmit(data); closeModal(); }
     catch (ex) { err.textContent = ex.message; err.hidden = false; }
   };
@@ -341,7 +348,7 @@ const MODULES = {
 
   tasks: {
     label: "Tasks", endpoint: "tasks", noun: "task",
-    needs: ["milestones"],
+    needs: ["milestones", "links"],
     filters: [["status", TASK_STATUS]],
     columns: [
       { k: "title", label: "Task" },
@@ -352,7 +359,10 @@ const MODULES = {
       { k: "status", label: "Status", render: r => r.status === "blocked"
           ? `<span style="color:var(--warn)">blocked</span>` : titleize(r.status), edit: TASK_STATUS },
     ],
-    fields: (r, c) => [
+    fields: (r, c) => {
+      const deps = (c.links || []).filter(l => l.from_type === "task" && l.from_id === r.id
+        && l.to_type === "task" && l.relation === "depends_on").map(l => l.to_id);
+      return [
       { name: "title", label: "Task", value: r.title || "" },
       { name: "assignee", label: "Assignee", value: r.assignee || "" },
       { name: "milestone_id", label: "Milestone", type: "select",
@@ -362,7 +372,12 @@ const MODULES = {
         hint: "With a start and a due date the task draws as a bar on the timeline." },
       { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
       { name: "status", label: "Status", type: "select", options: TASK_STATUS, value: r.status || "todo" },
-    ],
+      { name: "depends_on", type: "links", label: "Depends on", value: deps,
+        options: (c.tasks || []).filter(t => t.id !== r.id).map(t => ({
+          id: t.id, label: t.title || `task #${t.id}`, done: t.status === "done" })),
+        hint: "This task can't start until each dependency finishes — they draw as arrows on the timeline, and the longest chain is the critical path." },
+      ];
+    },
     clean: d => { d.milestone_id = d.milestone_id === "" ? null : Number(d.milestone_id); return d; },
   },
 
@@ -565,6 +580,7 @@ async function renderModule(panel, pid, key, opts = {}) {
     api("GET", `/api/${M.endpoint}?project_id=${pid}`),
     ...(M.needs || []).map(n => api("GET", `/api/${n}?project_id=${pid}`).then(r => ctx[n] = r)),
   ]);
+  ctx[key] = rows;   // a module can reference its own rows (e.g. task dependencies)
 
   const fs = filterState[key] = filterState[key] || {};
   if (opts.heading) panel.append(h(`<h2 style="margin-top:0">${esc(opts.heading)}</h2>`));
@@ -583,8 +599,10 @@ async function renderModule(panel, pid, key, opts = {}) {
 
   const save = (row) => async (d) => {
     const body = (M.clean ? M.clean({ ...d }) : d);
-    if (row) await api("PATCH", `/api/${M.endpoint}/${row.id}`, body);
-    else await api("POST", `/api/${M.endpoint}`, { ...body, project_id: pid });
+    let saved = row;
+    if (saved) await api("PATCH", `/api/${M.endpoint}/${saved.id}`, body);
+    else saved = await api("POST", `/api/${M.endpoint}`, { ...body, project_id: pid });
+    await reconcileLinks(pid, saved, M, ctx, d);
     route();
   };
   const sheet = (row) => modal(row ? `${row.code || row.name || M.noun} — edit` : `New ${M.noun}`,
@@ -625,16 +643,36 @@ async function renderModule(panel, pid, key, opts = {}) {
   return { rowEls: [...tb.children], shown, sheet };
 }
 
+// A module field of `type: "links"` is reconciled as typed edges: check what
+// the sheet wants, delete the stored ones that were unchecked, add the ones
+// that are new. Idempotent — re-saving with the same set changes nothing.
+async function reconcileLinks(pid, row, M, ctx, d) {
+  const f = M.fields(row, ctx).find(f2 => f2.type === "links");
+  if (!f) return;
+  const want = new Set((d[f.name] || []).map(Number));
+  const existing = await api("GET", `/api/links?project_id=${pid}`);
+  const match = (l) => l.from_type === f.from_type && l.from_id === row.id &&
+                        l.to_type === f.to_type && l.relation === f.relation;
+  for (const l of existing)
+    if (match(l) && !want.has(l.to_id)) await api("DELETE", `/api/links/${l.id}`).catch(() => {});
+  const have = new Set(existing.filter(match).map(l => l.to_id));
+  for (const id of want) if (!have.has(id))
+    await api("POST", "/api/links", {
+      project_id: pid, from_type: f.from_type, from_id: row.id,
+      to_type: f.to_type, to_id: id, relation: f.relation }).catch(() => {});
+}
+
 // -- plan: milestones, and the tasks that hang off them -------------------
 // One screen rather than two tabs, because a task without its milestone is
 // half a thought — and because the tab strip stops being scannable past nine.
 async function renderPlan(panel, pid) {
-  const [proj, msRows, tkRows] = await Promise.all([
+  const [proj, msRows, tkRows, links] = await Promise.all([
     api("GET", `/api/projects/${pid}`),
     api("GET", `/api/milestones?project_id=${pid}`),
     api("GET", `/api/tasks?project_id=${pid}`),
+    api("GET", `/api/links?project_id=${pid}`),
   ]);
-  if (msRows.length || tkRows.length) renderTimeline(panel, proj, msRows, tkRows);
+  if (msRows.length || tkRows.length) renderTimeline(panel, proj, msRows, tkRows, links || []);
 
   const ms = h(`<div></div>`), ts = h(`<div style="margin-top:var(--huge)"></div>`);
   panel.append(ms, ts);
@@ -656,7 +694,7 @@ const DAY = 86400000;
 const parseD = (s) => { const d = Date.parse((s || "") + "T00:00:00Z"); return isNaN(d) ? null : d; };
 const fmtD = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-function renderTimeline(panel, p, milestones, tasks) {
+function renderTimeline(panel, p, milestones, tasks, links = []) {
   const dated = [
     ...milestones.map(m => parseD(m.due_date)),
     ...tasks.flatMap(t => [parseD(t.start_date), parseD(t.due_date)]),
@@ -692,7 +730,7 @@ function renderTimeline(panel, p, milestones, tasks) {
     const d0 = new Date(lo); d0.setUTCDate(1); d0.setUTCHours(0, 0, 0, 0);
     for (let d = d0.getTime(); d <= hi; d = Date.UTC(new Date(d).getUTCFullYear(), new Date(d).getUTCMonth() + 1, 1)) {
       if (d < lo) continue;
-      addTick(d, new Date(d).toLocaleDateString("en", { month: "short", year: "2-digit", timeZone: "UTC" }));
+      addTick(d, new Date(d).toLocaleDateString("en", { month: "short", timeZone: "UTC" }) + " \u2019" + String(new Date(d).getUTCFullYear()).slice(2));
     }
   }
   box.append(ticks);
@@ -710,18 +748,128 @@ function renderTimeline(panel, p, milestones, tasks) {
     const cls = m.status === "hit" ? "hit" : m.status === "at_risk" ? "risk" : m.status === "missed" ? "missed" : "";
     box.append(lane(m.name, h(`<div class="tl-ms ${cls}" style="left:${pct(d).toFixed(2)}%" title="${esc(m.name)} — ${esc(m.due_date)}"></div>`)));
   }
+
+  // -- dependencies -------------------------------------------------------- //
+  // A `depends_on` link means "from can't start until to finishes": the edge
+  // runs dependency → dependent. The critical path is the longest chain of
+  // those edges by task duration — the tasks that actually gate the finish.
+  const edges = (links || []).filter(l => l.from_type === "task" && l.to_type === "task"
+    && l.relation === "depends_on" && l.from_id !== l.to_id);
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const depsOf = new Map();
+  for (const l of edges) {
+    if (!byId.has(l.from_id) || !byId.has(l.to_id)) continue;
+    if (!depsOf.has(l.from_id)) depsOf.set(l.from_id, new Set());
+    depsOf.get(l.from_id).add(l.to_id);
+  }
+  const durOf = (t) => { const s = parseD(t.start_date), e = parseD(t.due_date);
+    return (s && e && e > s) ? (e - s) / DAY : 0; };
+  const critical = edges.length ? criticalSet(tasks, depsOf, durOf) : new Set();
+  const conflicts = edges.filter(l => {
+    const dep = byId.get(l.to_id), kid = byId.get(l.from_id);
+    const de = parseD(dep.due_date) || parseD(dep.start_date);
+    const ks = parseD(kid.start_date) || parseD(kid.due_date);
+    return ks && de && ks < de;
+  });
+
+  const taskRows = [];
   for (const tk of tasks) {
     const s = parseD(tk.start_date), e = parseD(tk.due_date);
     if (!s && !e) continue;
+    const crit = critical.has(tk.id) ? " crit" : "";
     const cls = tk.status === "done" ? "done" : tk.status === "blocked" ? "blocked" : "";
     const el = (s && e && e > s)
-      ? h(`<div class="tl-bar ${cls}" style="left:${pct(s).toFixed(2)}%;width:${(pct(e) - pct(s)).toFixed(2)}%" title="${esc(tk.title)}"></div>`)
-      : h(`<div class="tl-pt ${cls}" style="left:${pct(s || e).toFixed(2)}%" title="${esc(tk.title)} — ${esc(tk.due_date || tk.start_date)}"></div>`);
-    box.append(lane(tk.title, el));
+      ? h(`<div class="tl-bar ${cls}${crit}" style="left:${pct(s).toFixed(2)}%;width:${(pct(e) - pct(s)).toFixed(2)}%" title="${esc(tk.title)}${critical.has(tk.id) ? " — critical path" : ""}"></div>`)
+      : h(`<div class="tl-pt ${cls}${crit}" style="left:${pct(s || e).toFixed(2)}%" title="${esc(tk.title)} — ${esc(tk.due_date || tk.start_date)}${critical.has(tk.id) ? " — critical path" : ""}"></div>`);
+    const row = lane(tk.title, el);
+    box.append(row);
+    taskRows.push({ id: tk.id, row, xStart: s || e, xEnd: e || s });
   }
+
   panel.append(h(`<h2 style="margin-top:0">Timeline</h2>`));
   panel.append(box);
-  panel.append(h(`<div class="muted caption" style="margin:var(--md) 0 var(--huge)">◆ milestone · ▬ task with a start and a due date · ▪ a due date only · the vertical rule is today</div>`));
+  if (conflicts.length) {
+    panel.append(h(`<div class="tl-conflict">${conflicts.length === 1
+      ? `${esc(byId.get(conflicts[0].from_id).title)} starts before its dependency is due`
+      : `${conflicts.length} tasks start before a dependency is due`}</div>`));
+  }
+  drawTimelineArrows(box, edges, byId, taskRows, critical, pct);
+  panel.append(h(`<div class="muted caption" style="margin:var(--md) 0 var(--huge)">◆ milestone · ▬ task with a start and a due date · ▪ a due date only · → “this must finish first” · the accent chain is the critical path · the vertical rule is today</div>`));
+}
+
+// Longest chain by duration, classic critical-path test: a task is on the
+// critical path when the longest chain ending at it plus the longest chain
+// starting from it (minus its own duration) equals the global longest.
+function criticalSet(tasks, depsOf, durOf) {
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const succ = new Map();
+  for (const [id, deps] of depsOf) for (const d of deps) {
+    if (!succ.has(d)) succ.set(d, []);
+    succ.get(d).push(id);
+  }
+  const memoUp = new Map(), memoDn = new Map();
+  const seen = new Set();   // a dependency cycle would otherwise recurse forever
+  const up = (id) => {
+    if (memoUp.has(id)) return memoUp.get(id);
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    let best = 0;
+    for (const dep of (depsOf.get(id) || [])) { const v = up(dep); if (v > best) best = v; }
+    const r = best + durOf(byId.get(id) || {});
+    seen.delete(id); memoUp.set(id, r); return r;
+  };
+  const dn = (id) => {
+    if (memoDn.has(id)) return memoDn.get(id);
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    let best = 0;
+    for (const s of (succ.get(id) || [])) { const v = dn(s); if (v > best) best = v; }
+    const r = best + durOf(byId.get(id) || {});
+    seen.delete(id); memoDn.set(id, r); return r;
+  };
+  let total = 0;
+  for (const t of tasks) { const v = up(t.id); if (v > total) total = v; }
+  if (total <= 0) return new Set();
+  const crit = new Set();
+  for (const t of tasks)
+    if (up(t.id) + dn(t.id) - durOf(t) >= total - 1e-9) crit.add(t.id);
+  return crit;
+}
+
+// Dependency arrows, drawn as an SVG that covers the track area. Positions
+// are measured off the live DOM after the box is laid out, so they can't
+// drift from where the bars actually are.
+function drawTimelineArrows(box, edges, byId, taskRows, critical, pct) {
+  if (!edges.length || !taskRows.length) return;
+  const svg = h(`<svg class="tl-arrows" xmlns="http://www.w3.org/2000/svg"></svg>`);
+  box.append(svg);
+  const rows = new Map(taskRows.map(t => [t.id, t]));
+  const sb = svg.getBoundingClientRect();
+  const track = taskRows[0].row.querySelector(".tl-track").getBoundingClientRect();
+  const xPx = (ms) => {
+    const px = track.left - sb.left + (pct(ms) / 100) * track.width;
+    return Math.round(Math.min(Math.max(px, 3), sb.width - 3));
+  };
+  const yOf = (id) => {
+    const t = rows.get(id); if (!t) return null;
+    const bb = t.row.getBoundingClientRect();
+    return Math.round(bb.top - sb.top + bb.height / 2);
+  };
+  svg.setAttribute("viewBox", `0 0 ${sb.width} ${sb.height}`);
+  for (const l of edges) {
+    const from = rows.get(l.from_id), to = rows.get(l.to_id);
+    if (!from || !to) continue;                      // dependency on a node with no dates — nothing to hang the arrow from
+    const x1 = xPx(from.xEnd), y1 = yOf(from.id);    // dependency's trailing edge
+    const x2 = xPx(to.xStart), y2 = yOf(to.id);      // dependent's leading edge
+    const crit = critical.has(l.to_id);
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len, uy = dy / len;              // unit vector for the head
+    const hx = 8, wing = 4 * hx / len;               // head length; wing spread scales with the arrow's own slope
+    const bx = x2 - ux * hx, by = y2 - uy * hx;
+    const px = -uy * wing, py = ux * wing;
+    svg.innerHTML += `<g class="tl-edge${crit ? " crit" : ""}"><line x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}"/>` +
+      `<polygon points="${x2},${y2} ${bx + px},${by + py} ${bx - px},${by - py}"/></g>`;
+  }
 }
 
 // -- activity -------------------------------------------------------------- //

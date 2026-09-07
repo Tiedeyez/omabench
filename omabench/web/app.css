@@ -285,13 +285,13 @@ select.inline {
 .tl-track { position: relative; flex: 1; height: 100%; }
 .tl-bar {
   position: absolute; top: 8px; height: 10px; min-width: 3px;
-  background: rgba(var(--text-rgb), 0.55); border: 1px solid var(--line);
+  background: rgba(var(--text-rgb), 0.16); border: 1px solid var(--line-soft);
 }
 .tl-bar.done { background: rgba(var(--text-rgb), 0.22); }
 .tl-bar.blocked { background: var(--warn); border-color: var(--warn); }
 .tl-pt {
   position: absolute; top: 9px; width: 8px; height: 8px; margin-left: -4px;
-  background: rgba(var(--text-rgb), 0.55);
+  background: rgba(var(--text-rgb), 0.3);
 }
 .tl-pt.done { background: rgba(var(--text-rgb), 0.22); }
 .tl-pt.blocked { background: var(--warn); }
@@ -302,6 +302,30 @@ select.inline {
 .tl-ms.hit { background: var(--ok); }
 .tl-ms.risk { background: var(--warn); }
 .tl-ms.missed { background: var(--danger); }
+
+/* Critical-path highlighting: the accent picks out the bars and points that
+   gate the finish, and dependency arrows draw on top of the track area. */
+/* the critical chain: solid accent, full height — reads by contrast against
+   the set-back non-critical bars, not by a glow (idle glow is banned) */
+.tl-bar.crit, .tl-pt.crit { background: var(--accent); border-color: var(--accent); }
+.tl-bar.crit { height: 12px; top: 7px; }
+.tl-arrows { position: absolute; left: 0; right: 0; top: 0; bottom: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.tl-edge { opacity: 0.75; }
+.tl-edge line, .tl-edge polygon { stroke: var(--muted); fill: var(--muted); stroke-width: 1.4; }
+.tl-edge line { stroke-dasharray: 3 2; }
+.tl-edge.crit { opacity: 1; }
+.tl-edge.crit line, .tl-edge.crit polygon { stroke: var(--accent); fill: var(--accent); stroke-width: 1.8; stroke-dasharray: none; }
+.tl-conflict {
+  margin-top: var(--md); padding: var(--sm) var(--md);
+  background: rgba(var(--accent-rgb), 0.08);
+  border: var(--border-w) solid var(--warn); border-radius: var(--radius);
+  color: var(--warn); font-size: 0.917rem;
+}
+
+/* checkbox list for link-form fields */
+.chklist { display: flex; flex-direction: column; gap: var(--xxs); max-height: 180px; overflow: auto; border: var(--border-w) solid var(--line); border-radius: var(--radius); padding: var(--sm); }
+.chk { display: flex; align-items: baseline; gap: var(--sm); color: var(--text); font-size: 0.917rem; }
+.chk input { accent-color: var(--accent); }
 
 /* -- modal: the shell's menu card over a scrim --------------------------- */
 .modal-wrap {

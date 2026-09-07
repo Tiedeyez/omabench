@@ -195,6 +195,11 @@ def _create(conn, resource, table, cols, prefix, kind_col, body):
         for end in ("from_type", "to_type"):
             if data.get(end) not in LINKABLE:
                 raise ApiError(422, f"{end} must be one of {', '.join(LINKABLE)}")
+        if data.get("relation") == "depends_on":
+            if data.get("from_type") != "task" or data.get("to_type") != "task":
+                raise ApiError(422, "depends_on is task→task only")
+            if data.get("from_id") == data.get("to_id"):
+                raise ApiError(422, "a task cannot depend on itself")
     ts = db.now_iso()
     if resource == "projects" and "key" not in data:
         data["key"] = _slug(data.get("name", ""))
