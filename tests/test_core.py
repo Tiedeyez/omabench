@@ -1,0 +1,76 @@
+"""Core smoke tests — run: python3 -m tests.test_core  (or pytest)."""
+import os
+import sys
+import tempfile
+import pathlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from omabench import db
+from omabench.api import handle
+
+
+def fresh():
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    return db.connect(path), path
+
+
+def ok(status, cond, msg):
+    assert cond, f"[{msg}] got status={status}"
+
+
+def run():
+    conn, _ = fresh()
+
+    # schema applied
+    v = conn.execute("PRAGMA user_version").fetchone()[0]
+    assert v == len(db.MIGRATIONS), f"schema version {v}"
+
+    # create project -> key auto-slugged
+    st, p = handle("POST", "/api/projects", {}, {"name": "ACME Portal"}, conn)
+    ok(st, st == 201 and p["key"] == "acme-portal", "create project")
+    pid = p["id"]
+
+    # missing required
+    st, e = handle("POST", "/api/projects", {}, {"summary": "x"}, conn)
+    ok(st, st == 422, "reject project without name")
+
+    # patch charter fields
+    st, p = handle("PATCH", f"/api/projects/{pid}", {}, {"problem": "Users can't self-serve."}, conn)
+    ok(st, st == 200 and p["problem"].startswith("Users"), "patch project")
+
+    # requirements get per-project sequential codes
+    st, r1 = handle("POST", "/api/requirements", {}, {"project_id": pid, "title": "Reset password", "priority": "must"}, conn)
+    st, r2 = handle("POST", "/api/requirements", {}, {"project_id": pid, "title": "MFA"}, conn)
+    ok(st, r1["code"] == "REQ-001" and r2["code"] == "REQ-002", "requirement codes")
+
+    # raid codes are per-kind
+    st, k1 = handle("POST", "/api/raid", {}, {"project_id": pid, "kind": "risk", "summary": "Vendor slip"}, conn)
+    st, k2 = handle("POST", "/api/raid", {}, {"project_id": pid, "kind": "issue", "summary": "Env down"}, conn)
+    st, k3 = handle("POST", "/api/raid", {}, {"project_id": pid, "kind": "risk", "summary": "Scope creep"}, conn)
+    ok(st, k1["code"] == "RSK-001" and k2["code"] == "ISS-001" and k3["code"] == "RSK-002", "raid codes per kind")
+
+    # summary counts
+    st, s = handle("GET", f"/api/projects/{pid}/summary", {}, None, conn)
+    ok(st, s["counts"]["requirements"] == 2 and s["counts"]["risks_open"] == 2, "summary counts")
+
+    # generated docs
+    st, d = handle("GET", f"/api/projects/{pid}/charter", {}, None, conn)
+    ok(st, st == 200 and "# Project Charter — ACME Portal" in d["body_md"], "charter doc")
+    st, d = handle("GET", f"/api/projects/{pid}/status", {}, None, conn)
+    ok(st, "Vendor slip" in d["body_md"], "status doc lists risk")
+
+    # list scoped by project
+    st, lst = handle("GET", "/api/requirements", {"project_id": str(pid)}, None, conn)
+    ok(st, len(lst) == 2, "scoped list")
+
+    # delete cascades
+    st, _ = handle("DELETE", f"/api/projects/{pid}", {}, None, conn)
+    ok(st, conn.execute("SELECT COUNT(*) FROM requirement").fetchone()[0] == 0, "cascade delete")
+
+    print("all core tests passed")
+
+
+if __name__ == "__main__":
+    run()

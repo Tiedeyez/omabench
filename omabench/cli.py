@@ -1,0 +1,148 @@
+"""Command line: `python3 -m omabench ...`
+
+    serve [--host H] [--port N] [--db PATH]
+    init  [--db PATH]                       create/upgrade the database
+    projects                                list projects
+    project add <name> [--key K] [--summary S]
+    project show <key|id>
+    project charter <key|id>               print the generated charter (Markdown)
+    project status  <key|id>               print the generated status report
+    req add <project> <title> [--priority must|should|could|wont] [--kind ...]
+    reqs <project>                          list requirements
+
+Everything the CLI does goes through the same API layer as the web UI.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from . import __version__, db
+from .api import handle
+
+
+def _conn(args):
+    return db.connect(getattr(args, "db", None) or None)
+
+
+def _resolve_project(conn, ref: str) -> int:
+    if str(ref).isdigit():
+        return int(ref)
+    row = conn.execute("SELECT id FROM project WHERE key = ?", (ref,)).fetchone()
+    if not row:
+        sys.exit(f"no project with key '{ref}'")
+    return row["id"]
+
+
+def _api(conn, method, path, body=None, query=None):
+    status, payload = handle(method, path, query or {}, body, conn)
+    if status >= 400:
+        sys.exit(f"error {status}: {payload.get('error', payload)}")
+    return payload
+
+
+def cmd_serve(args):
+    from .server import serve
+    serve(host=args.host, port=args.port, db_path=args.db or None)
+
+
+def cmd_init(args):
+    conn = _conn(args)
+    print(f"database ready at {args.db or db.default_db_path()}  "
+          f"(schema v{conn.execute('PRAGMA user_version').fetchone()[0]})")
+
+
+def cmd_projects(args):
+    conn = _conn(args)
+    rows = _api(conn, "GET", "/api/projects")
+    if not rows:
+        print("(no projects)")
+        return
+    for r in rows:
+        print(f"{r['id']:>3}  {r['key']:<20}  {r['status']:<10}  {r['name']}")
+
+
+def cmd_project_add(args):
+    conn = _conn(args)
+    body = {"name": args.name}
+    if args.key:
+        body["key"] = args.key
+    if args.summary:
+        body["summary"] = args.summary
+    r = _api(conn, "POST", "/api/projects", body)
+    print(f"created #{r['id']}  {r['key']}")
+
+
+def cmd_project_show(args):
+    conn = _conn(args)
+    pid = _resolve_project(conn, args.ref)
+    print(json.dumps(_api(conn, "GET", f"/api/projects/{pid}/summary"), indent=2, default=str))
+
+
+def cmd_project_doc(args, sub):
+    conn = _conn(args)
+    pid = _resolve_project(conn, args.ref)
+    print(_api(conn, "GET", f"/api/projects/{pid}/{sub}")["body_md"])
+
+
+def cmd_req_add(args):
+    conn = _conn(args)
+    pid = _resolve_project(conn, args.project)
+    body = {"project_id": pid, "title": args.title,
+            "priority": args.priority, "kind": args.kind}
+    r = _api(conn, "POST", "/api/requirements", body)
+    print(f"{r['code']}  {r['title']}")
+
+
+def cmd_reqs(args):
+    conn = _conn(args)
+    pid = _resolve_project(conn, args.project)
+    rows = _api(conn, "GET", "/api/requirements", query={"project_id": str(pid)})
+    for r in rows:
+        print(f"{r['code']}  [{r['priority']:<6}] {r['status']:<11}  {r['title']}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="omabench", description="A business analyst's workbench.")
+    p.add_argument("--version", action="version", version=f"omabench {__version__}")
+    p.add_argument("--db", help="database path (default: $XDG_DATA_HOME/omabench/omabench.db)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("serve", help="run the web UI + API")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=7790)
+    s.set_defaults(func=cmd_serve)
+
+    sub.add_parser("init", help="create/upgrade the database").set_defaults(func=cmd_init)
+    sub.add_parser("projects", help="list projects").set_defaults(func=cmd_projects)
+
+    pr = sub.add_parser("project", help="project operations")
+    prs = pr.add_subparsers(dest="sub", required=True)
+    a = prs.add_parser("add"); a.add_argument("name"); a.add_argument("--key"); a.add_argument("--summary")
+    a.set_defaults(func=cmd_project_add)
+    for name in ("show",):
+        x = prs.add_parser(name); x.add_argument("ref"); x.set_defaults(func=cmd_project_show)
+    for name in ("charter", "status"):
+        x = prs.add_parser(name); x.add_argument("ref")
+        x.set_defaults(func=lambda args, _s=name: cmd_project_doc(args, _s))
+
+    r = sub.add_parser("req", help="requirement operations")
+    rs = r.add_subparsers(dest="sub", required=True)
+    ra = rs.add_parser("add")
+    ra.add_argument("project"); ra.add_argument("title")
+    ra.add_argument("--priority", default="should", choices=["must", "should", "could", "wont"])
+    ra.add_argument("--kind", default="functional",
+                    choices=["functional", "nonfunctional", "business", "transition", "constraint"])
+    ra.set_defaults(func=cmd_req_add)
+
+    rl = sub.add_parser("reqs", help="list requirements for a project")
+    rl.add_argument("project")
+    rl.set_defaults(func=cmd_reqs)
+
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    args.func(args)
