@@ -233,7 +233,9 @@ async function renderRequirements(panel, pid) {
     });
     tb.append(tr);
   }
-  panel.append(tbl);
+  const wrap = h(`<div class="scroll-x"></div>`);
+  wrap.append(tbl);
+  panel.append(wrap);
   panel.append(h(`<div class="muted" style="margin-top:10px;font-size:12px">${shown.length} of ${rows.length} shown · <a href="#/p/${pid}/register">view register</a></div>`));
 }
 
