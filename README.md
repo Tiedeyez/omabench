@@ -33,6 +33,17 @@ python3 -m omabench project status  acme-portal
 The database lives at `$XDG_DATA_HOME/omabench/omabench.db`
 (`~/.local/share/omabench/omabench.db`), or set `OMABENCH_DB` / `--db`.
 
+## What it does to your computer
+
+**[DISCLOSURE.md](DISCLOSURE.md)** — every file it writes, every file it reads,
+every other program it runs, and what it sends over the network (nothing).
+
+The short version: one SQLite file in `~/.local/share/omabench/`, read-only
+access to your Omarchy theme colours, loopback-only networking, zero outbound
+connections, no telemetry, no auto-update. It runs with your user account's
+access, like any script you run — there is no sandbox, and that is worth saying
+plainly rather than leaving you to infer it from a screenshot.
+
 ## Try it in ten seconds
 
 ```sh
