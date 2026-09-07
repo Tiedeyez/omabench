@@ -30,6 +30,18 @@ python3 -m omabench project charter acme-portal    # Markdown to stdout
 python3 -m omabench project status  acme-portal
 ```
 
+Your data is yours, and there is a door out:
+
+```sh
+python3 -m omabench export <project> -o project.json   # complete, re-importable
+python3 -m omabench import project.json                # restores it, links intact
+```
+
+The export is the whole project, not a report — requirements, stories, tests,
+RAID, stakeholders, meetings, actions, milestones, tasks and the traceability
+links between them. Import remaps every id, so a restore can sit alongside the
+original without colliding with it.
+
 The database lives at `$XDG_DATA_HOME/omabench/omabench.db`
 (`~/.local/share/omabench/omabench.db`), or set `OMABENCH_DB` / `--db`.
 

@@ -113,6 +113,32 @@ def cmd_demo(args):
           f"{len(c['uncovered'])} gaps: {', '.join(c['uncovered']) or 'none'}")
 
 
+def cmd_export(args):
+    conn = _conn(args)
+    pid = _resolve_project(conn, args.project)
+    bundle = _api(conn, "GET", f"/api/projects/{pid}/export")
+    text = json.dumps(bundle, indent=2, default=str)
+    if args.out:
+        with open(args.out, "w") as fh:
+            fh.write(text + "\n")
+        n = sum(len(v) for v in bundle["rows"].values())
+        print(f"wrote {args.out} — {bundle['project']['name']}, {n} rows")
+    else:
+        print(text)
+
+
+def cmd_import(args):
+    conn = _conn(args)
+    with open(args.file) as fh:
+        bundle = json.load(fh)
+    r = _api(conn, "POST", "/api/projects/import", bundle)
+    p = r["imported"]
+    print(f"imported '{p['name']}' as {p['key']} (#{p['id']})")
+    for table, n in r["counts"].items():
+        if n:
+            print(f"  {table:<14} {n}")
+
+
 def cmd_spaces(args):
     conn = _conn(args)
     for s in _api(conn, "GET", "/api/spaces"):
@@ -201,6 +227,14 @@ def build_parser() -> argparse.ArgumentParser:
     rl = sub.add_parser("reqs", help="list requirements for a project")
     rl.add_argument("project")
     rl.set_defaults(func=cmd_reqs)
+
+    ex = sub.add_parser("export", help="write a complete, re-importable copy of a project")
+    ex.add_argument("project"); ex.add_argument("-o", "--out", help="file to write (default: stdout)")
+    ex.set_defaults(func=cmd_export)
+
+    im = sub.add_parser("import", help="restore an exported project")
+    im.add_argument("file")
+    im.set_defaults(func=cmd_import)
 
     sub.add_parser("demo", help="seed a fictional demo project to explore").set_defaults(func=cmd_demo)
     sub.add_parser("spaces", help="list spaces and which are shareable").set_defaults(func=cmd_spaces)

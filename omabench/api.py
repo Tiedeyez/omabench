@@ -95,6 +95,13 @@ def _route(method, path, query, body, conn):
         from .integrations import omarchy
         return 200, omarchy.tokens()
 
+    # Restoring an export. Named rather than pattern-matched, because the
+    # generic route below only accepts a numeric id after a resource.
+    if path == "/api/projects/import":
+        if method != "POST":
+            raise ApiError(405, method)
+        return 201, import_project(conn, body or {})
+
     # -- spaces ---------------------------------------------------------- #
     # `/api/spaces`                 what spaces exist
     # `/api/spaces/<key>/digest`    a shareable status roll-up for one space
@@ -245,7 +252,82 @@ def _project_sub(conn, pid, sub, query):
         return {"kind": sub, "body_md": docs[sub](conn, pid)}
     if sub == "matrix":
         return _matrix(conn, pid)
+    if sub == "export":
+        return export_project(conn, pid)
     raise ApiError(404, f"project sub-resource: {sub}")
+
+
+# Tables that belong to a project, in an order that satisfies foreign keys on
+# the way back in. `link` last: it references rows in the others.
+_OWNED = ("stakeholder", "requirement", "story", "test_case", "raid",
+          "milestone", "task", "meeting", "action_item", "link")
+
+
+def export_project(conn, pid: int) -> dict:
+    """Everything about one project, as plain JSON.
+
+    Your data is yours: this is a complete, re-importable copy — not a summary
+    and not a lossy report. `import_project` round-trips it.
+    """
+    proj = _get(conn, "project", pid)
+    out = {"format": "omabench.project", "version": 1,
+           "exported_at": db.now_iso(), "project": proj, "rows": {}}
+    for table in _OWNED:
+        out["rows"][table] = [dict(r) for r in conn.execute(
+            f"SELECT * FROM {table} WHERE project_id = ? ORDER BY id", (pid,))]
+    return out
+
+
+def import_project(conn, bundle: dict) -> dict:
+    """Restore an exported bundle as a new project.
+
+    Old row ids are remapped rather than reused, so importing alongside the
+    original cannot collide with it — and the traceability links are rewritten
+    to the new ids so the matrix survives the trip.
+    """
+    if bundle.get("format") != "omabench.project":
+        raise ApiError(422, "not an omabench project export")
+    src = dict(bundle.get("project") or {})
+    if not src.get("name"):
+        raise ApiError(422, "export has no project name")
+
+    src.pop("id", None)
+    base = src.get("key") or _slug(src["name"])
+    key, n = base, 1
+    while conn.execute("SELECT 1 FROM project WHERE key = ?", (key,)).fetchone():
+        n += 1
+        key = f"{base}-{n}"
+    src["key"] = key
+    cols = RESOURCES["projects"][1]
+    proj = _create(conn, "projects", "project", cols, None, None, src)
+    pid = proj["id"]
+
+    idmap: dict[str, dict[int, int]] = {t: {} for t in _OWNED}
+    for table in _OWNED:
+        for row in bundle.get("rows", {}).get(table, []):
+            row = dict(row)
+            old = row.pop("id", None)
+            row["project_id"] = pid
+            if table == "task" and row.get("milestone_id"):
+                row["milestone_id"] = idmap["milestone"].get(row["milestone_id"])
+            if table == "action_item" and row.get("meeting_id"):
+                row["meeting_id"] = idmap["meeting"].get(row["meeting_id"])
+            if table == "requirement" and row.get("source_id"):
+                row["source_id"] = idmap["stakeholder"].get(row["source_id"])
+            if table == "link":
+                row["from_id"] = idmap.get(row.get("from_type"), {}).get(row.get("from_id"))
+                row["to_id"] = idmap.get(row.get("to_type"), {}).get(row.get("to_id"))
+                if not row["from_id"] or not row["to_id"]:
+                    continue          # an end that did not come with the bundle
+            fields = [k for k in row if k != "project_id"]
+            names = ["project_id"] + fields
+            vals = [pid] + [row[k] for k in fields]
+            ph = ", ".join("?" * len(names))
+            cur = conn.execute(
+                f"INSERT INTO {table} ({', '.join(names)}) VALUES ({ph})", vals)
+            if old is not None:
+                idmap[table][old] = cur.lastrowid
+    return {"imported": proj, "counts": {t: len(idmap[t]) for t in _OWNED}}
 
 
 def _matrix(conn, pid):

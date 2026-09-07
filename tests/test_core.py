@@ -84,6 +84,7 @@ def run():
     spaces_are_contained()
     traceability()
     meeting_actions()
+    export_round_trip()
     print("all core tests passed")
 
 
@@ -127,6 +128,50 @@ def traceability():
     assert "Traceability Matrix" in d["body_md"] and "REQ-002" in d["body_md"]
     st, d = handle("GET", f"/api/projects/{pid}/brd", {}, None, conn)
     assert "Business Requirements Document" in d["body_md"], "BRD assembles"
+
+
+def export_round_trip():
+    """An export must come back identical — including the traceability links,
+    whose ids all change on the way in."""
+    conn, _ = fresh()
+    st, p = handle("POST", "/api/projects", {}, {"name": "Trip"}, conn)
+    pid = p["id"]
+    st, sh = handle("POST", "/api/stakeholders", {}, {"project_id": pid, "name": "A. Sponsor"}, conn)
+    st, r1 = handle("POST", "/api/requirements", {}, {"project_id": pid, "title": "R", "priority": "must", "source_id": sh["id"]}, conn)
+    st, s1 = handle("POST", "/api/stories", {}, {"project_id": pid, "i_want": "a thing"}, conn)
+    st, t1 = handle("POST", "/api/test_cases", {}, {"project_id": pid, "title": "checks R"}, conn)
+    st, ms = handle("POST", "/api/milestones", {}, {"project_id": pid, "name": "M1"}, conn)
+    handle("POST", "/api/tasks", {}, {"project_id": pid, "title": "T", "milestone_id": ms["id"]}, conn)
+    handle("POST", "/api/links", {}, {"project_id": pid, "from_type": "requirement",
+                                      "from_id": r1["id"], "to_type": "story", "to_id": s1["id"]}, conn)
+    handle("POST", "/api/links", {}, {"project_id": pid, "from_type": "test_case",
+                                      "from_id": t1["id"], "to_type": "requirement", "to_id": r1["id"]}, conn)
+
+    st, bundle = handle("GET", f"/api/projects/{pid}/export", {}, None, conn)
+    ok(st, bundle["format"] == "omabench.project" and len(bundle["rows"]["link"]) == 2, "export shape")
+
+    st, res = handle("POST", "/api/projects/import", {}, bundle, conn)
+    ok(st, st == 201, "import accepted")
+    new = res["imported"]["id"]
+    ok(st, res["imported"]["key"] == "trip-2", "key de-duplicated, original untouched")
+
+    st, a = handle("GET", f"/api/projects/{pid}/matrix", {}, None, conn)
+    st, b = handle("GET", f"/api/projects/{new}/matrix", {}, None, conn)
+    ok(st, a["coverage"] == b["coverage"], "coverage survives the round trip")
+    shape = lambda m: [(r["code"], [x["code"] for x in r["stories"]],
+                        [x["code"] for x in r["tests"]]) for r in m["requirements"]]
+    ok(st, shape(a) == shape(b), "links remapped to the new ids")
+
+    # foreign keys inside the bundle follow too
+    st, tasks = handle("GET", "/api/tasks", {"project_id": str(new)}, None, conn)
+    st, mss = handle("GET", "/api/milestones", {"project_id": str(new)}, None, conn)
+    ok(st, tasks[0]["milestone_id"] == mss[0]["id"], "task keeps its milestone")
+    st, reqs = handle("GET", "/api/requirements", {"project_id": str(new)}, None, conn)
+    st, shs = handle("GET", "/api/stakeholders", {"project_id": str(new)}, None, conn)
+    ok(st, reqs[0]["source_id"] == shs[0]["id"], "requirement keeps its source")
+
+    st, e = handle("POST", "/api/projects/import", {}, {"format": "nope"}, conn)
+    ok(st, st == 422, "a foreign bundle is refused")
 
 
 def meeting_actions():

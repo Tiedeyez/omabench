@@ -183,6 +183,8 @@ const RAID_KINDS = ["risk", "assumption", "issue", "decision"];
 const RAID_STATUS = ["open", "mitigating", "closed", "accepted"];
 const LEVELS = ["low", "medium", "high"];
 const ACTION_STATUS = ["open", "done", "dropped"];
+const MS_STATUS = ["planned", "at_risk", "hit", "missed"];
+const TASK_STATUS = ["todo", "doing", "blocked", "done"];
 
 const pill = (v) => `<span class="pill">${esc(titleize(v))}</span>`;
 
@@ -321,6 +323,47 @@ const MODULES = {
     ],
   },
 
+  milestones: {
+    label: "Milestones", endpoint: "milestones", noun: "milestone",
+    filters: [["status", MS_STATUS]],
+    columns: [
+      { k: "name", label: "Milestone" },
+      { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
+      { k: "status", label: "Status", render: r => r.status === "at_risk"
+          ? `<span style="color:var(--warn)">at risk</span>` : titleize(r.status) },
+    ],
+    fields: (r) => [
+      { name: "name", label: "Milestone", value: r.name || "" },
+      { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
+      { name: "status", label: "Status", type: "select", options: MS_STATUS, value: r.status || "planned" },
+    ],
+  },
+
+  tasks: {
+    label: "Tasks", endpoint: "tasks", noun: "task",
+    needs: ["milestones"],
+    filters: [["status", TASK_STATUS]],
+    columns: [
+      { k: "title", label: "Task" },
+      { k: "assignee", label: "Assignee", cls: "muted", render: r => r.assignee || "unassigned" },
+      { k: "milestone_id", label: "Milestone", cls: "muted",
+        render: (r, c) => (c.milestones.find(m => m.id === r.milestone_id) || {}).name || "—" },
+      { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
+      { k: "status", label: "Status", render: r => r.status === "blocked"
+          ? `<span style="color:var(--warn)">blocked</span>` : titleize(r.status) },
+    ],
+    fields: (r, c) => [
+      { name: "title", label: "Task", value: r.title || "" },
+      { name: "assignee", label: "Assignee", value: r.assignee || "" },
+      { name: "milestone_id", label: "Milestone", type: "select",
+        value: r.milestone_id != null ? String(r.milestone_id) : "",
+        options: [{ value: "", label: "— none —" }, ...c.milestones.map(m => ({ value: String(m.id), label: m.name }))] },
+      { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
+      { name: "status", label: "Status", type: "select", options: TASK_STATUS, value: r.status || "todo" },
+    ],
+    clean: d => { d.milestone_id = d.milestone_id === "" ? null : Number(d.milestone_id); return d; },
+  },
+
   actions: {
     label: "Actions", endpoint: "action_items", noun: "action",
     filters: [["status", ACTION_STATUS]],
@@ -347,8 +390,8 @@ const DOCS = [
 ];
 
 const TABS = ["overview", "requirements", "stories", "test_cases", "trace",
-              "raid", "stakeholders", "meetings", "actions", "docs"];
-const TAB_LABEL = { test_cases: "Tests", trace: "Traceability", docs: "Docs" };
+              "raid", "plan", "stakeholders", "meetings", "actions", "docs"];
+const TAB_LABEL = { test_cases: "Tests", trace: "Traceability", docs: "Docs", plan: "Plan" };
 
 // -- projects list -------------------------------------------------------- //
 let space = "";
@@ -416,7 +459,7 @@ async function viewProject(id, tab, arg) {
   const p = s.project, c = s.counts;
   app.innerHTML = "";
   app.append(h(`<div class="crumbs"><a href="#/">Projects</a> / ${esc(p.name)}</div>`));
-  app.append(h(`<div class="row between"><h1>${esc(p.name)} <span class="pill ${esc(p.status)}">${esc(p.status)}</span></h1><button id="edit">Edit charter</button></div>`));
+  app.append(h(`<div class="row between"><h1>${esc(p.name)} <span class="pill ${esc(p.status)}">${esc(p.status)}</span></h1><div class="row"><button id="export">Export</button><button id="edit">Edit charter</button></div></div>`));
   if (p.summary) app.append(h(`<div class="muted">${esc(p.summary)}</div>`));
 
   const tabs = h(`<div class="tabs">${TABS.map(t => `<button data-t="${t}" class="${t === tab ? "on" : ""}">${TAB_LABEL[t] || titleize(t)}</button>`).join("")}</div>`);
@@ -441,11 +484,24 @@ async function viewProject(id, tab, arg) {
     { name: "target_date", label: "Target date (YYYY-MM-DD)", value: p.target_date || "" },
   ], async (d) => { await api("PATCH", `/api/projects/${id}`, d); route(); });
 
+  // A tool that holds your data owes you a door out. The browser cannot write
+  // to disk, so hand the bundle over as a download the viewer initiates.
+  $("#export").onclick = async () => {
+    const bundle = await api("GET", `/api/projects/${id}/export`);
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${p.key}.omabench.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
   const panel = h(`<div></div>`);
   app.append(panel);
 
   if (tab === "overview") return renderOverview(panel, id, c);
   if (tab === "trace") return renderTrace(panel, id);
+  if (tab === "plan") return renderPlan(panel, id);
   if (tab === "docs") return renderDocs(panel, id, arg);
   return renderModule(panel, id, tab);
 }
@@ -468,7 +524,7 @@ function renderOverview(panel, id, c) {
 // -- the generic module table --------------------------------------------- //
 const filterState = {};
 
-async function renderModule(panel, pid, key) {
+async function renderModule(panel, pid, key, opts = {}) {
   const M = MODULES[key];
   const ctx = { stakeholders: [] };
   const [rows] = await Promise.all([
@@ -477,8 +533,10 @@ async function renderModule(panel, pid, key) {
   ]);
 
   const fs = filterState[key] = filterState[key] || {};
-  panel.append(h(`<div class="row between"><div class="row" id="filters"></div><button class="primary" id="add">Add ${esc(M.noun)}</button></div>`));
-  const filters = $("#filters", panel);
+  if (opts.heading) panel.append(h(`<h2 style="margin-top:0">${esc(opts.heading)}</h2>`));
+  const bar = h(`<div class="row between"><div class="row" data-filters></div><button class="primary" data-add>Add ${esc(M.noun)}</button></div>`);
+  panel.append(bar);
+  const filters = bar.querySelector("[data-filters]");
   for (const [group, values] of (M.filters || [])) {
     filters.append(h(`<span class="muted caption">${esc(group)}</span>`));
     for (const v of values) {
@@ -504,15 +562,15 @@ async function renderModule(panel, pid, key) {
         await api("DELETE", `/api/${M.endpoint}/${row.id}`); closeModal(); route();
       },
     } : {});
-  $("#add", panel).onclick = () => sheet(null);
+  bar.querySelector("[data-add]").onclick = () => sheet(null);
 
   let shown = rows;
   for (const [group] of (M.filters || [])) if (fs[group]) shown = shown.filter(r => r[group] === fs[group]);
 
   if (!rows.length) {
     panel.append(h(`<div class="empty">No ${esc(M.noun)}s yet. Press <span class="mono">n</span> to add one.</div>`));
-    kb.onNew = () => sheet(null);
-    return;
+    if (opts.ownCursor !== false) kb.onNew = () => sheet(null);
+    return { rowEls: [], shown: [], sheet };
   }
   const tbl = h(`<table class="list"><thead><tr>${M.columns.map(col => `<th>${esc(col.label)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
   const tb = tbl.querySelector("tbody");
@@ -523,10 +581,29 @@ async function renderModule(panel, pid, key) {
     tb.append(tr);
   }
   const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); panel.append(wrap);
-  panel.append(h(`<div class="muted caption" style="margin-top:var(--xl)">${shown.length} of ${rows.length} shown · <span class="mono">?</span> for keys</div>`));
-  setCursor([...tb.children], (i) => sheet(shown[i]));
-  kb.onNew = () => sheet(null);
-  kb.onSearch = () => filters.querySelector("button")?.focus();
+  panel.append(h(`<div class="muted caption" style="margin-top:var(--xl)">${shown.length} of ${rows.length} shown${opts.ownCursor === false ? "" : ` · <span class="mono">?</span> for keys`}</div>`));
+  if (opts.ownCursor !== false) {
+    setCursor([...tb.children], (i) => sheet(shown[i]));
+    kb.onNew = () => sheet(null);
+    kb.onSearch = () => filters.querySelector("button")?.focus();
+  }
+  return { rowEls: [...tb.children], shown, sheet };
+}
+
+// -- plan: milestones, and the tasks that hang off them -------------------
+// One screen rather than two tabs, because a task without its milestone is
+// half a thought — and because the tab strip stops being scannable past nine.
+async function renderPlan(panel, pid) {
+  const ms = h(`<div></div>`), ts = h(`<div style="margin-top:var(--huge)"></div>`);
+  panel.append(ms, ts);
+  const a = await renderModule(ms, pid, "milestones", { heading: "Milestones", ownCursor: false });
+  const b = await renderModule(ts, pid, "tasks", { heading: "Tasks", ownCursor: false });
+
+  // one cursor over both tables, so j/k walks the whole plan
+  const all = [...(a?.rowEls || []), ...(b?.rowEls || [])];
+  const nA = (a?.rowEls || []).length;
+  setCursor(all, (i) => (i < nA ? a.sheet(a.shown[i]) : b.sheet(b.shown[i - nA])));
+  kb.onNew = () => (a ? a.sheet(null) : b?.sheet(null));
 }
 
 // -- traceability --------------------------------------------------------- //

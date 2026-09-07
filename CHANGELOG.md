@@ -2,6 +2,19 @@
 
 Every release here is a real `git log` you can read yourself.
 
+## Unreleased
+
+- **Milestones and tasks** have a screen at last — they had schema and showed up
+  in the charter and status report, but there was no way to add one. Both live
+  on one **Plan** tab, because a task without its milestone is half a thought.
+- **Export and import.** `omabench export <project> -o file.json` writes a
+  complete, re-importable copy — every row and every traceability link, not a
+  report. `omabench import file.json` restores it, remapping every id so a
+  restore can sit beside the original without colliding. A tool that holds your
+  data owes you a way to take it out.
+  - `DISCLOSURE.md` updated in the same commit: export writes to a path you
+    name, which is a new write path and belongs in the list.
+
 ## 0.2.0 — 2026-09-07
 
 Feature complete: every planned module now works across the UI, the CLI and the

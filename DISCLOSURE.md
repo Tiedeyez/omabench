@@ -29,6 +29,7 @@ account, no API key.
 |---|---|---|
 | `$XDG_DATA_HOME/omabench/omabench.db` (default `~/.local/share/omabench/omabench.db`) | always | your projects, requirements, RAID, everything. One SQLite file. Plus `-wal`/`-shm` alongside it while running |
 | `~/.config/systemd/user/omabench.service` | only if you run `omabench service install` | a user service so it restarts with your session. `omabench service uninstall` removes it |
+| a path you name | only when you run `omabench export -o <path>` | a JSON copy of one project, written exactly where you asked |
 
 That is the complete list. It writes nowhere else — not to `/etc`, not to
 `/usr`, not outside your home directory, and never with `sudo`.
