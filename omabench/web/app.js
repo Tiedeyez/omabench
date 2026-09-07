@@ -93,7 +93,84 @@ const closeModal = () => { $("#modal").hidden = true; };
 $("#modal-x").onclick = closeModal;
 $("#modal").onclick = (e) => { if (e.target.id === "modal") closeModal(); };
 $("#home").onclick = () => { location.hash = "#/"; };
-addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#modal").hidden) closeModal(); });
+
+// -- keyboard ------------------------------------------------------------- //
+// Omarchy is keyboard-native, so this is too, and it borrows the shell's own
+// bindings (Ui/PanelKeyCatcher.qml): hjkl + arrows, Enter/Space to activate,
+// Tab/Shift-Tab between sections, Escape to dismiss. The shell's `hover-cursor`
+// token is documented as "mouse hover AND the panel keyboard cursor", so the
+// keyboard cursor is drawn with exactly the hover treatment — one state, two
+// ways of reaching it.
+const kb = { items: [], i: -1, activate: null, tabs: [], onTab: null, onNew: null };
+
+function setCursor(items, activate) {
+  kb.items = items || [];
+  kb.activate = activate || null;
+  kb.i = kb.items.length ? Math.min(kb.i < 0 ? 0 : kb.i, kb.items.length - 1) : -1;
+  paintCursor();
+}
+function paintCursor() {
+  kb.items.forEach((el, n) => el.classList.toggle("kb", n === kb.i));
+  const el = kb.items[kb.i];
+  if (el) el.scrollIntoView({ block: "nearest" });
+}
+function moveCursor(d) {
+  if (!kb.items.length) return;
+  kb.i = (kb.i + d + kb.items.length) % kb.items.length;
+  paintCursor();
+}
+
+const HELP = [
+  ["j / ↓", "next row"], ["k / ↑", "previous row"],
+  ["g / G", "first / last row"],
+  ["Enter · Space", "open the row"], ["n", "new item here"],
+  ["l / → · Tab", "next tab"], ["h / ← · Shift-Tab", "previous tab"],
+  ["1 – 9", "jump to a tab"], ["/", "focus the filters"],
+  ["Escape", "close · back to projects"], ["?", "this help"],
+];
+function toggleHelp() {
+  if ($("#kbhelp")) { $("#kbhelp").remove(); return; }
+  const box = h(`<div class="modal-wrap" id="kbhelp"><div class="modal" style="max-width:420px">
+    <div class="modal-head"><span>Keyboard</span><button class="x">×</button></div>
+    <div class="modal-body"><table class="list"><tbody>${HELP.map(([k, d]) =>
+      `<tr><td class="mono" style="white-space:nowrap">${esc(k)}</td><td>${esc(d)}</td></tr>`).join("")}</tbody></table></div>
+  </div></div>`);
+  box.onclick = (e) => { if (e.target === box || e.target.classList.contains("x")) box.remove(); };
+  document.body.append(box);
+}
+
+addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+  if (e.key === "Escape") {
+    if ($("#kbhelp")) return $("#kbhelp").remove();
+    if (!$("#modal").hidden) return closeModal();
+    if (typing) return document.activeElement.blur();
+    if (location.hash && location.hash !== "#/") location.hash = "#/";
+    return;
+  }
+  if (typing || !$("#modal").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+
+  const k = e.key;
+  if (k === "?") { e.preventDefault(); return toggleHelp(); }
+  if ($("#kbhelp")) return;
+  if (k === "j" || k === "ArrowDown") { e.preventDefault(); return moveCursor(1); }
+  if (k === "k" || k === "ArrowUp") { e.preventDefault(); return moveCursor(-1); }
+  if (k === "g") { kb.i = 0; return paintCursor(); }
+  if (k === "G") { kb.i = kb.items.length - 1; return paintCursor(); }
+  if (k === "Enter" || k === " ") {
+    if (kb.activate && kb.items[kb.i]) { e.preventDefault(); kb.activate(kb.i, kb.items[kb.i]); }
+    return;
+  }
+  if (k === "n" && kb.onNew) { e.preventDefault(); return kb.onNew(); }
+  if (k === "/" && kb.onSearch) { e.preventDefault(); return kb.onSearch(); }
+  if (kb.onTab && (k === "l" || k === "ArrowRight" || (k === "Tab" && !e.shiftKey))) {
+    e.preventDefault(); return kb.onTab(1);
+  }
+  if (kb.onTab && (k === "h" || k === "ArrowLeft" || (k === "Tab" && e.shiftKey))) {
+    e.preventDefault(); return kb.onTab(-1);
+  }
+  if (kb.onTabIndex && /^[1-9]$/.test(k)) { e.preventDefault(); return kb.onTabIndex(+k - 1); }
+}, false);
 
 // -- vocabularies --------------------------------------------------------- //
 const STATUSES = ["discovery", "active", "on_hold", "delivered", "closed"];
@@ -317,6 +394,8 @@ async function viewProjects() {
     cards.append(c);
   }
   app.append(cards);
+  setCursor([...cards.children], (i) => { location.hash = `#/p/${shown[i].id}`; });
+  kb.onNew = () => $("#np").click();
 }
 
 async function viewSpaceDigest(key) {
@@ -343,6 +422,9 @@ async function viewProject(id, tab, arg) {
   const tabs = h(`<div class="tabs">${TABS.map(t => `<button data-t="${t}" class="${t === tab ? "on" : ""}">${TAB_LABEL[t] || titleize(t)}</button>`).join("")}</div>`);
   tabs.querySelectorAll("button").forEach(b => b.onclick = () => { location.hash = `#/p/${id}/${b.dataset.t}`; });
   app.append(tabs);
+  const go = (n) => { location.hash = `#/p/${id}/${TABS[(n + TABS.length) % TABS.length]}`; };
+  kb.onTab = (d) => go(TABS.indexOf(tab) + d);
+  kb.onTabIndex = (n) => { if (n < TABS.length) go(n); };
 
   $("#edit").onclick = () => modal("Edit charter", [
     { name: "name", label: "Name", value: p.name },
@@ -427,7 +509,11 @@ async function renderModule(panel, pid, key) {
   let shown = rows;
   for (const [group] of (M.filters || [])) if (fs[group]) shown = shown.filter(r => r[group] === fs[group]);
 
-  if (!rows.length) { panel.append(h(`<div class="empty">No ${esc(M.noun)}s yet.</div>`)); return; }
+  if (!rows.length) {
+    panel.append(h(`<div class="empty">No ${esc(M.noun)}s yet. Press <span class="mono">n</span> to add one.</div>`));
+    kb.onNew = () => sheet(null);
+    return;
+  }
   const tbl = h(`<table class="list"><thead><tr>${M.columns.map(col => `<th>${esc(col.label)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
   const tb = tbl.querySelector("tbody");
   for (const r of shown) {
@@ -437,7 +523,10 @@ async function renderModule(panel, pid, key) {
     tb.append(tr);
   }
   const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); panel.append(wrap);
-  panel.append(h(`<div class="muted caption" style="margin-top:var(--xl)">${shown.length} of ${rows.length} shown</div>`));
+  panel.append(h(`<div class="muted caption" style="margin-top:var(--xl)">${shown.length} of ${rows.length} shown · <span class="mono">?</span> for keys</div>`));
+  setCursor([...tb.children], (i) => sheet(shown[i]));
+  kb.onNew = () => sheet(null);
+  kb.onSearch = () => filters.querySelector("button")?.focus();
 }
 
 // -- traceability --------------------------------------------------------- //
@@ -468,6 +557,7 @@ async function renderTrace(panel, pid) {
     tb.append(tr);
   }
   const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); panel.append(wrap);
+  setCursor([...tb.children], (i) => linkSheet(pid, m.requirements[i], m));
 }
 
 function linkSheet(pid, req, m) {
@@ -525,6 +615,8 @@ async function renderDocs(panel, pid, which) {
     bar.append(b);
   }
   panel.append(bar);
+  setCursor([...bar.children], (i) => { location.hash = `#/p/${pid}/docs/${DOCS[i][0]}`; });
+  kb.i = DOCS.findIndex(([k]) => k === which); paintCursor();
   const doc = await api("GET", `/api/projects/${pid}/${which}`);
   panel.append(h(`<div class="row between" style="margin-bottom:var(--xl)"><span class="muted caption">generated from tracked data</span><button class="ghost" id="copy">Copy Markdown</button></div>`));
   const box = h(`<div class="doc"></div>`); box.innerHTML = md(doc.body_md);
@@ -559,7 +651,13 @@ document.addEventListener("pointerdown", (e) => {
 }, { passive: true });
 
 // -- router --------------------------------------------------------------- //
+function resetKb() {
+  kb.items = []; kb.i = -1; kb.activate = null;
+  kb.onTab = null; kb.onTabIndex = null; kb.onNew = null; kb.onSearch = null;
+}
+
 function route() {
+  resetKb();
   const m = (location.hash || "#/").slice(1).split("/").filter(Boolean);
   if (m[0] === "p" && m[1]) return viewProject(m[1], m[2], m[3]).catch(showErr);
   if (m[0] === "s" && m[1]) return viewSpaceDigest(m[1]).catch(showErr);

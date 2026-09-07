@@ -24,6 +24,16 @@ API, and the generated documents are built from the same rows.
   assembled into the document a sponsor signs. Seven generated documents in all.
 - The UI is one generic module renderer driven by a declaration per module, so a
   new module is a data entry rather than another screen's worth of code.
+- **Keyboard-native**, using the Omarchy shell's own bindings (`Ui/PanelKeyCatcher.qml`):
+  `hjkl` and arrows to move, `Enter`/`Space` to open, `Tab`/`Shift-Tab` and `1`–`9`
+  between tabs, `n` to add, `/` for filters, `Escape` to dismiss, `?` for the list.
+  The keyboard cursor renders with the shell's `hover-cursor` treatment — that
+  token covers "mouse hover AND the panel keyboard cursor", so it is one state
+  reached two ways rather than a second thing to style.
+- **`omabench demo`** seeds a fictional project (Northwind Returns Portal) so a
+  fresh install has something real to explore. It is deliberately unfinished —
+  untested requirements, an open risk, a red mobile test — because a tidy demo
+  hides the one thing a traceability matrix is for.
 
 Also in this release:
 

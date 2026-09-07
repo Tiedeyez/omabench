@@ -33,6 +33,37 @@ python3 -m omabench project status  acme-portal
 The database lives at `$XDG_DATA_HOME/omabench/omabench.db`
 (`~/.local/share/omabench/omabench.db`), or set `OMABENCH_DB` / `--db`.
 
+## Try it in ten seconds
+
+```sh
+python3 -m omabench demo          # seeds a fictional project, gaps and all
+python3 -m omabench serve
+```
+
+The demo project is deliberately unfinished — some requirements have no test
+case, a risk is open, the mobile test is red. A tidy demo teaches nothing; the
+point of a traceability matrix is that it shows you the gaps.
+
+## Keyboard
+
+Omabench is keyboard-native, using the same bindings as the Omarchy shell:
+
+| | |
+|---|---|
+| `j` `k` · `↓` `↑` | move the cursor |
+| `g` `G` | first / last row |
+| `Enter` `Space` | open the row |
+| `n` | new item in this view |
+| `h` `l` · `←` `→` · `Tab` | previous / next tab |
+| `1`–`9` | jump straight to a tab |
+| `/` | filters |
+| `Escape` | close · back to projects |
+| `?` | show this list |
+
+The keyboard cursor is drawn with the shell's `hover-cursor` treatment, because
+that token covers exactly this: "mouse hover **and** the panel keyboard cursor".
+One state, two ways of reaching it.
+
 ## Keep it running / reach it from elsewhere
 
 ```sh

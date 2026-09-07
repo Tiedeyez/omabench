@@ -103,6 +103,16 @@ def cmd_reqs(args):
         print(f"{r['code']}  [{r['priority']:<6}] {r['status']:<11}  {r['title']}")
 
 
+def cmd_demo(args):
+    from .demo import seed
+    conn = _conn(args)
+    r = seed(conn)
+    c = r["coverage"]
+    print(f"seeded '{r['name']}' (#{r['project_id']})")
+    print(f"  {c['total']} requirements · {c['covered']} fully traced · "
+          f"{len(c['uncovered'])} gaps: {', '.join(c['uncovered']) or 'none'}")
+
+
 def cmd_spaces(args):
     conn = _conn(args)
     for s in _api(conn, "GET", "/api/spaces"):
@@ -192,6 +202,7 @@ def build_parser() -> argparse.ArgumentParser:
     rl.add_argument("project")
     rl.set_defaults(func=cmd_reqs)
 
+    sub.add_parser("demo", help="seed a fictional demo project to explore").set_defaults(func=cmd_demo)
     sub.add_parser("spaces", help="list spaces and which are shareable").set_defaults(func=cmd_spaces)
 
     dg = sub.add_parser("digest", help="shareable roll-up for one space (never 'personal')")

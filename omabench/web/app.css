@@ -235,6 +235,15 @@ table.list th {
 table.list td { padding: var(--lg) var(--row-px); border-bottom: var(--border-w) solid rgba(var(--text-rgb), 0.12); }
 table.list tbody tr { transition: background var(--t-state) var(--ease-out); }
 table.list tbody tr:hover td { background: var(--fill-hi); }
+/* The shell's hover-cursor token covers "mouse hover AND the panel keyboard
+   cursor" — so the keyboard cursor is the same state, reached another way. */
+table.list tbody tr.kb td { background: var(--fill-hi); }
+table.list tbody tr.kb td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.card.kb { background: var(--fill-hi); border-color: var(--accent); }
+button.pill.kb { border-color: var(--accent); color: var(--text); }
+.kbhint { color: var(--dim); font-size: 0.833rem; }
+.kbhint kbd { font: inherit; border: var(--border-w) solid var(--line); padding: 0 var(--sm);
+              border-radius: var(--radius); color: var(--muted); }
 
 /* -- modal: the shell's menu card over a scrim --------------------------- */
 .modal-wrap {
