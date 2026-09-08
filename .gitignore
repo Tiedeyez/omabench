@@ -5,3 +5,6 @@ __pycache__/
 *.db-shm
 .venv/
 /scratch/
+
+# Cinder writes weekly advisory sync reports here — regenerated, not source
+sync-reports/
