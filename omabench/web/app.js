@@ -10,6 +10,30 @@
 const $ = (s, r = document) => r.querySelector(s);
 const app = $("#app");
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+// -- toast: a plain confirmation that an action landed. Never used for idle
+// chatter — only after a save, delete, copy, export or import.
+const toastHost = document.body.appendChild(h(`<div id="toasts"></div>`));
+function toast(msg, kind = "") {
+  const t = toastHost.appendChild(h(`<div class="toast ${kind}">${esc(msg)}</div>`));
+  const kill = () => { t.classList.add("leaving"); setTimeout(() => t.remove(), 200); };
+  const timer = setTimeout(kill, kind === "danger" ? 5000 : 2600);
+  t.onclick = () => { clearTimeout(timer); kill(); };
+}
+
+// The browser can't write to disk on its own — hand a file to the viewer as a
+// download they initiate. Used for exports and every generated document.
+function downloadText(name, text, type = "text/markdown") {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copied to clipboard", "ok"); }
+  catch { toast("Clipboard blocked — use Download instead", "warn"); }
+}
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const titleize = (s) => String(s).replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
 
@@ -72,7 +96,13 @@ function modal(title, fields, onSubmit, opts = {}) {
       const opts2 = f.options.map(o => (typeof o === "object" ? o : { value: o, label: titleize(o) }));
       el = h(`<select name="${f.name}">${opts2.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("")}</select>`);
     }
-    else el = h(`<input name="${f.name}" type="${f.type || "text"}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ""}>`);
+    else {
+      // Any date-shaped field gets the native picker — no more hand-typing
+      // YYYY-MM-DD. Stored values are already in that format.
+      const isDate = f.type === "date" || /(_date|_on)$/.test(f.name) || f.name === "last_run";
+      const type = isDate ? "date" : (f.type || "text");
+      el = h(`<input name="${f.name}" type="${type}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ""}>`);
+    }
     if (f.type !== "links" && f.value != null) el.value = f.value;
     form.append(el);
     if (f.hint) form.append(h(`<div class="muted caption" style="margin-top:var(--xxs)">${esc(f.hint)}</div>`));
@@ -84,20 +114,31 @@ function modal(title, fields, onSubmit, opts = {}) {
     actions.append(opts.extra);
   }
   form.append(err, actions);
+  form.addEventListener("input", () => { form.dataset.dirty = "1"; }, { once: true });
   form.onsubmit = async (e) => {
     e.preventDefault();
+    const submitBtn = actions.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
     const data = Object.fromEntries(new FormData(form).entries());
     for (const f of fields) if (f.type === "links")
       data[f.name] = [...form.querySelectorAll(`[name="${f.name}"]:checked`)].map(el2 => Number(el2.value));
-    try { await onSubmit(data); closeModal(); }
-    catch (ex) { err.textContent = ex.message; err.hidden = false; }
+    try { await onSubmit(data); closeModal(true); }
+    catch (ex) {
+      err.textContent = ex.message; err.hidden = false;
+      if (submitBtn) submitBtn.disabled = false;
+    }
   };
   body.append(form);
   $("#modal").hidden = false;
-  $("#modal-cancel").onclick = closeModal;
+  $("#modal-cancel").onclick = () => closeModal();
+  setTimeout(() => body.querySelector("input,select,textarea")?.focus(), 30);
 }
-const closeModal = () => { $("#modal").hidden = true; };
-$("#modal-x").onclick = closeModal;
+function closeModal(force) {
+  const form = $("#modal-body form");
+  if (!force && form?.dataset.dirty && !confirm("Discard unsaved changes?")) return;
+  $("#modal").hidden = true;
+}
+$("#modal-x").onclick = () => closeModal();
 $("#modal").onclick = (e) => { if (e.target.id === "modal") closeModal(); };
 $("#home").onclick = () => { location.hash = "#/"; };
 
@@ -132,8 +173,8 @@ const HELP = [
   ["g / G", "first / last row"],
   ["Enter · Space", "open the row"], ["n", "new item here"],
   ["l / → · Tab", "next tab"], ["h / ← · Shift-Tab", "previous tab"],
-  ["1 – 9", "jump to a tab"], ["/", "focus the filters"],
-  ["Escape", "close · back to projects"], ["?", "this help"],
+  ["1 – 9", "jump to a tab"], ["/", "search this list"],
+  ["Escape", "clear search · close · back to projects"], ["?", "this help"],
 ];
 function toggleHelp() {
   if ($("#kbhelp")) { $("#kbhelp").remove(); return; }
@@ -263,7 +304,7 @@ const MODULES = {
       { name: "steps", label: "Steps", type: "textarea", rows: 4, value: r.steps || "" },
       { name: "expected", label: "Expected result", type: "textarea", value: r.expected || "" },
       { name: "status", label: "Status", type: "select", options: TEST_STATUS, value: r.status || "draft" },
-      { name: "last_run", label: "Last run (YYYY-MM-DD)", value: r.last_run || "" },
+      { name: "last_run", label: "Last run", value: r.last_run || "" },
     ],
   },
 
@@ -287,7 +328,7 @@ const MODULES = {
       { name: "status", label: "Status", type: "select", options: RAID_STATUS, value: r.status || "open" },
       { name: "response", label: "Mitigation / resolution / outcome", type: "textarea", value: r.response || "" },
       { name: "owner", label: "Owner", value: r.owner || "" },
-      { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
+      { name: "due_date", label: "Due", value: r.due_date || "" },
     ],
   },
 
@@ -322,7 +363,7 @@ const MODULES = {
       { k: "attendees", label: "Attendees", cls: "muted", render: r => r.attendees || "—" },
     ],
     fields: (r) => [
-      { name: "met_on", label: "Date (YYYY-MM-DD)", value: r.met_on || new Date().toISOString().slice(0, 10) },
+      { name: "met_on", label: "Date", value: r.met_on || new Date().toISOString().slice(0, 10) },
       { name: "title", label: "Title", value: r.title || "" },
       { name: "attendees", label: "Attendees", value: r.attendees || "" },
       { name: "notes_md", label: "Notes", type: "textarea", rows: 8, value: r.notes_md || "",
@@ -341,7 +382,7 @@ const MODULES = {
     ],
     fields: (r) => [
       { name: "name", label: "Milestone", value: r.name || "" },
-      { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
+      { name: "due_date", label: "Due", value: r.due_date || "" },
       { name: "status", label: "Status", type: "select", options: MS_STATUS, value: r.status || "planned" },
     ],
   },
@@ -368,9 +409,9 @@ const MODULES = {
       { name: "milestone_id", label: "Milestone", type: "select",
         value: r.milestone_id != null ? String(r.milestone_id) : "",
         options: [{ value: "", label: "— none —" }, ...c.milestones.map(m => ({ value: String(m.id), label: m.name }))] },
-      { name: "start_date", label: "Start (YYYY-MM-DD)", value: r.start_date || "",
+      { name: "start_date", label: "Start", value: r.start_date || "",
         hint: "With a start and a due date the task draws as a bar on the timeline." },
-      { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
+      { name: "due_date", label: "Due", value: r.due_date || "" },
       { name: "status", label: "Status", type: "select", options: TASK_STATUS, value: r.status || "todo" },
       { name: "depends_on", type: "links", label: "Depends on", value: deps,
         options: (c.tasks || []).filter(t => t.id !== r.id).map(t => ({
@@ -393,7 +434,7 @@ const MODULES = {
     fields: (r) => [
       { name: "description", label: "Action", value: r.description || "" },
       { name: "owner", label: "Owner", value: r.owner || "" },
-      { name: "due_date", label: "Due (YYYY-MM-DD)", value: r.due_date || "" },
+      { name: "due_date", label: "Due", value: r.due_date || "" },
       { name: "status", label: "Status", type: "select", options: ACTION_STATUS, value: r.status || "open" },
     ],
   },
@@ -416,7 +457,23 @@ let space = "";
 async function viewProjects() {
   const [list, spaces] = await Promise.all([api("GET", "/api/projects"), api("GET", "/api/spaces")]);
   app.innerHTML = "";
-  app.append(h(`<div class="row between"><h1>Projects</h1><button class="primary" id="np">New project</button></div>`));
+  app.append(h(`<div class="row between"><h1>Projects</h1><div class="row"><button id="imp">Import</button><button class="primary" id="np">New project</button></div></div>`));
+
+  const impFile = h(`<input type="file" accept=".json,application/json" hidden>`);
+  app.append(impFile);
+  $("#imp").onclick = () => impFile.click();
+  impFile.onchange = async () => {
+    const file = impFile.files[0];
+    if (!file) return;
+    try {
+      const bundle = JSON.parse(await file.text());
+      const res = await api("POST", "/api/projects/import", bundle);
+      toast(`Imported "${res.imported.name}"`, "ok");
+      location.hash = `#/p/${res.imported.id}`;
+    } catch (ex) {
+      toast("Import failed: " + (ex.message || "not a valid export"), "danger");
+    } finally { impFile.value = ""; }
+  };
 
   if (spaces.length > 1 || (spaces[0] && !spaces[0].private)) {
     const bar = h(`<div class="row" style="margin:var(--xxl) 0 var(--lg)"></div>`);
@@ -442,7 +499,7 @@ async function viewProjects() {
     { name: "space", label: "Space", type: "select",
       options: [...new Set(["personal", ...spaces.map(s => s.key)])], value: space || "personal",
       hint: "personal stays on this machine; any other space has a digest the group can read." },
-  ], async (d) => { const p = await api("POST", "/api/projects", d); location.hash = `#/p/${p.id}`; });
+  ], async (d) => { const p = await api("POST", "/api/projects", d); toast(`Project "${p.name}" created`, "ok"); location.hash = `#/p/${p.id}`; });
 
   const shown = space ? list.filter(p => p.space === space) : list;
   if (!shown.length) { app.append(h(`<div class="empty">No projects here yet.</div>`)); return; }
@@ -462,11 +519,12 @@ async function viewSpaceDigest(key) {
   const d = await api("GET", `/api/spaces/${key}/digest`);
   app.innerHTML = "";
   app.append(h(`<div class="crumbs"><a href="#/">Projects</a> / ${esc(key)} digest</div>`));
-  app.append(h(`<div class="row between" style="margin-bottom:var(--xxl)"><h1>${esc(key)} — shared digest</h1><button class="ghost" id="copy">Copy Markdown</button></div>`));
+  app.append(h(`<div class="row between" style="margin-bottom:var(--xxl)"><h1>${esc(key)} — shared digest</h1><div class="row"><button class="ghost" id="copy">Copy Markdown</button><button class="ghost" id="dl">Download .md</button></div></div>`));
   app.append(h(`<div class="muted caption" style="margin-bottom:var(--xxl)">This is exactly what the group sees. Personal projects are never included.</div>`));
   const box = h(`<div class="doc"></div>`); box.innerHTML = md(d.body_md);
   app.append(box);
-  $("#copy").onclick = () => navigator.clipboard?.writeText(d.body_md);
+  $("#copy").onclick = () => copyText(d.body_md);
+  $("#dl").onclick = () => downloadText(`${key}-digest.md`, d.body_md);
 }
 
 // -- one project ---------------------------------------------------------- //
@@ -497,20 +555,24 @@ async function viewProject(id, tab, arg) {
     { name: "objectives", label: "Objectives & success measures", type: "textarea", value: p.objectives },
     { name: "scope_in", label: "In scope", type: "textarea", value: p.scope_in },
     { name: "scope_out", label: "Out of scope", type: "textarea", value: p.scope_out },
-    { name: "start_date", label: "Start date (YYYY-MM-DD)", value: p.start_date || "" },
-    { name: "target_date", label: "Target date (YYYY-MM-DD)", value: p.target_date || "" },
-  ], async (d) => { await api("PATCH", `/api/projects/${id}`, d); route(); });
+    { name: "start_date", label: "Start date", type: "date", value: p.start_date || "" },
+    { name: "target_date", label: "Target date", type: "date", value: p.target_date || "" },
+  ], async (d) => { await api("PATCH", `/api/projects/${id}`, d); toast("Charter saved", "ok"); route(); }, {
+    extra: h(`<button type="button" class="danger">Delete project</button>`),
+    onExtra: async () => {
+      const typed = prompt(`This deletes "${p.name}" and everything in it — requirements, tasks, RAID, the lot. This cannot be undone.\n\nType the project name to confirm:`);
+      if (typed == null) return;
+      if (typed.trim() !== p.name) { toast("Name didn't match — not deleted", "warn"); return; }
+      await api("DELETE", `/api/projects/${id}`);
+      closeModal(true); toast(`Deleted "${p.name}"`); location.hash = "#/";
+    },
+  });
 
-  // A tool that holds your data owes you a door out. The browser cannot write
-  // to disk, so hand the bundle over as a download the viewer initiates.
+  // A tool that holds your data owes you a door out.
   $("#export").onclick = async () => {
     const bundle = await api("GET", `/api/projects/${id}/export`);
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${p.key}.omabench.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadText(`${p.key}.omabench.json`, JSON.stringify(bundle, null, 2), "application/json");
+    toast("Exported " + p.key + ".omabench.json", "ok");
   };
 
   const panel = h(`<div></div>`);
@@ -530,7 +592,8 @@ function renderOverview(panel, id, c) {
     ["stakeholders", "stakeholders"], ["actions_open", "open actions"], ["milestones", "milestones"]];
   const stats = h(`<div class="stats">${keys.map(([k, lbl]) => `<div class="stat" data-go="${k}"><div class="n">${c[k] ?? 0}</div><div class="k">${lbl}</div></div>`).join("")}</div>`);
   const go = { requirements: "requirements", requirements_open: "requirements", stories: "stories",
-    risks_open: "raid", issues_open: "raid", stakeholders: "stakeholders", actions_open: "actions" };
+    risks_open: "raid", issues_open: "raid", stakeholders: "stakeholders", actions_open: "actions",
+    milestones: "plan" };
   stats.querySelectorAll(".stat").forEach(el => {
     const t = go[el.dataset.go];
     if (t) { el.style.cursor = "pointer"; el.onclick = () => { location.hash = `#/p/${id}/${t}`; }; }
@@ -557,6 +620,7 @@ function makeEditable(td, row, col, M) {
       if (done) return; done = true;
       if (save && sel.value !== String(cur)) {
         await api("PATCH", `/api/${M.endpoint}/${row.id}`, { [col.k]: sel.value });
+        toast(`${titleize(col.label)} → ${titleize(sel.value)}`, "ok");
       }
       route();
     };
@@ -587,6 +651,12 @@ async function renderModule(panel, pid, key, opts = {}) {
   const bar = h(`<div class="row between"><div class="row" data-filters></div><button class="primary" data-add>Add ${esc(M.noun)}</button></div>`);
   panel.append(bar);
   const filters = bar.querySelector("[data-filters]");
+
+  const search = h(`<input class="tbl-search" type="search" placeholder="Filter ${esc(M.noun)}s…" aria-label="Filter ${esc(M.noun)}s">`);
+  search.value = fs.q || "";
+  filters.append(search);
+
+  const anyChip = () => (M.filters || []).some(([g]) => fs[g]);
   for (const [group, values] of (M.filters || [])) {
     filters.append(h(`<span class="muted caption">${esc(group)}</span>`));
     for (const v of values) {
@@ -596,6 +666,10 @@ async function renderModule(panel, pid, key, opts = {}) {
       filters.append(b);
     }
   }
+  const clearBtn = h(`<button class="clear-filters" hidden>clear</button>`);
+  clearBtn.onclick = () => { for (const [g] of (M.filters || [])) fs[g] = ""; fs.q = ""; route(); };
+  filters.append(clearBtn);
+  clearBtn.hidden = !(anyChip() || fs.q);
 
   const save = (row) => async (d) => {
     const body = (M.clean ? M.clean({ ...d }) : d);
@@ -603,6 +677,7 @@ async function renderModule(panel, pid, key, opts = {}) {
     if (saved) await api("PATCH", `/api/${M.endpoint}/${saved.id}`, body);
     else saved = await api("POST", `/api/${M.endpoint}`, { ...body, project_id: pid });
     await reconcileLinks(pid, saved, M, ctx, d);
+    toast(row ? `${titleize(M.noun)} saved` : `${titleize(M.noun)} added`, "ok");
     route();
   };
   const sheet = (row) => modal(row ? `${row.code || row.name || M.noun} — edit` : `New ${M.noun}`,
@@ -611,13 +686,14 @@ async function renderModule(panel, pid, key, opts = {}) {
       extra: h(`<button type="button" class="danger">Delete</button>`),
       onExtra: async () => {
         if (!confirm(`Delete this ${M.noun}?`)) return;
-        await api("DELETE", `/api/${M.endpoint}/${row.id}`); closeModal(); route();
+        await api("DELETE", `/api/${M.endpoint}/${row.id}`); closeModal(true);
+        toast(`${titleize(M.noun)} deleted`); route();
       },
     } : {});
   bar.querySelector("[data-add]").onclick = () => sheet(null);
 
-  let shown = rows;
-  for (const [group] of (M.filters || [])) if (fs[group]) shown = shown.filter(r => r[group] === fs[group]);
+  let chipped = rows;
+  for (const [group] of (M.filters || [])) if (fs[group]) chipped = chipped.filter(r => r[group] === fs[group]);
 
   if (!rows.length) {
     panel.append(h(`<div class="empty">No ${esc(M.noun)}s yet. Press <span class="mono">n</span> to add one.</div>`));
@@ -626,21 +702,52 @@ async function renderModule(panel, pid, key, opts = {}) {
   }
   const tbl = h(`<table class="list"><thead><tr>${M.columns.map(col => `<th>${esc(col.label)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
   const tb = tbl.querySelector("tbody");
-  for (const r of shown) {
+  const built = chipped.map(r => {
     const tr = h(`<tr style="cursor:pointer">${M.columns.map(col =>
       `<td${col.cls ? ` class="${col.cls}"` : ""}>${col.render ? col.render(r, ctx) : esc(r[col.k] ?? "—")}</td>`).join("")}</tr>`);
     tr.onclick = () => sheet(r);
     M.columns.forEach((col, n) => { if (col.edit) makeEditable(tr.children[n], r, col, M); });
     tb.append(tr);
-  }
+    return { r, tr, text: tr.textContent.toLowerCase() };
+  });
   const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); panel.append(wrap);
-  panel.append(h(`<div class="muted caption" style="margin-top:var(--xl)">${shown.length} of ${rows.length} shown${opts.ownCursor === false ? "" : ` · <span class="mono">?</span> for keys`}</div>`));
+  const count = h(`<div class="muted caption" style="margin-top:var(--xl)"></div>`);
+  panel.append(count);
+
+  // Live text filter — narrows the rows already on screen, so it stays fast
+  // and keeps the input focused while you type. `n` still adds; `?` still helps.
+  let visible = built.map(b => b.r);
+  const applySearch = () => {
+    const q = (fs.q || "").trim().toLowerCase();
+    visible = [];
+    for (const b of built) {
+      const hit = !q || b.text.includes(q);
+      b.tr.hidden = !hit;
+      if (hit) visible.push(b.r);
+    }
+    const filtered = q || anyChip();
+    count.innerHTML = `${visible.length} of ${rows.length}`
+      + (filtered ? " (filtered)" : "")
+      + (opts.ownCursor === false ? "" : ` · <span class="mono">?</span> for keys`);
+    clearBtn.hidden = !filtered;
+    if (opts.ownCursor !== false) {
+      setCursor(built.filter(b => !b.tr.hidden).map(b => b.tr), (i) => sheet(visible[i]));
+    }
+  };
+  let deb;
+  search.oninput = () => { fs.q = search.value; clearTimeout(deb); deb = setTimeout(applySearch, 90); };
+  search.onkeydown = (ev) => {
+    ev.stopPropagation();
+    if (ev.key === "Escape") { search.value = ""; fs.q = ""; applySearch(); search.blur(); }
+    if (ev.key === "Enter") { ev.preventDefault(); const first = built.find(b => !b.tr.hidden); if (first) sheet(first.r); }
+  };
+  applySearch();
+
   if (opts.ownCursor !== false) {
-    setCursor([...tb.children], (i) => sheet(shown[i]));
     kb.onNew = () => sheet(null);
-    kb.onSearch = () => filters.querySelector("button")?.focus();
+    kb.onSearch = () => search.focus();
   }
-  return { rowEls: [...tb.children], shown, sheet };
+  return { rowEls: built.filter(b => !b.tr.hidden).map(b => b.tr), get shown() { return visible; }, sheet };
 }
 
 // A module field of `type: "links"` is reconciled as typed edges: check what
@@ -683,7 +790,8 @@ async function renderPlan(panel, pid) {
   const all = [...(a?.rowEls || []), ...(b?.rowEls || [])];
   const nA = (a?.rowEls || []).length;
   setCursor(all, (i) => (i < nA ? a.sheet(a.shown[i]) : b.sheet(b.shown[i - nA])));
-  kb.onNew = () => (a ? a.sheet(null) : b?.sheet(null));
+  kb.onNew = () => (b || a).sheet(null);   // n adds a task on the plan screen
+  kb.onSearch = () => panel.querySelector(".tbl-search")?.focus();
 }
 
 // -- timeline -------------------------------------------------------------- //
@@ -962,6 +1070,7 @@ function linkSheet(pid, req, m) {
         relation: type === "test_case" ? "verifies" : "traces_to",
       }).catch(() => {});
     }
+    toast(`${req.code} coverage updated`, "ok");
     route();
   });
 }
@@ -980,10 +1089,12 @@ async function renderDocs(panel, pid, which) {
   setCursor([...bar.children], (i) => { location.hash = `#/p/${pid}/docs/${DOCS[i][0]}`; });
   kb.i = DOCS.findIndex(([k]) => k === which); paintCursor();
   const doc = await api("GET", `/api/projects/${pid}/${which}`);
-  panel.append(h(`<div class="row between" style="margin-bottom:var(--xl)"><span class="muted caption">generated from tracked data</span><button class="ghost" id="copy">Copy Markdown</button></div>`));
+  const actions = h(`<div class="row between" style="margin-bottom:var(--xl)"><span class="muted caption">generated from tracked data</span><div class="row"><button class="ghost" id="copy">Copy Markdown</button><button class="ghost" id="dl">Download .md</button></div></div>`);
+  panel.append(actions);
   const box = h(`<div class="doc"></div>`); box.innerHTML = md(doc.body_md);
   panel.append(box);
-  $("#copy", panel).onclick = () => navigator.clipboard?.writeText(doc.body_md);
+  $("#copy", panel).onclick = () => copyText(doc.body_md);
+  $("#dl", panel).onclick = () => downloadText(`${which}.md`, doc.body_md);
 }
 
 // -- live Omarchy theme --------------------------------------------------- //
@@ -1025,7 +1136,17 @@ function route() {
   if (m[0] === "s" && m[1]) return viewSpaceDigest(m[1]).catch(showErr);
   return viewProjects().catch(showErr);
 }
-function showErr(e) { app.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+function showErr(e) {
+  app.innerHTML = "";
+  app.append(h(`<div class="crumbs"><a href="#/">Projects</a> / error</div>`));
+  const box = h(`<div class="errpage">
+    <div class="err">${esc(e.message || "Something went wrong.")}</div>
+    <div class="row"><button class="primary" id="err-retry">Retry</button><a href="#/">Back to projects</a></div>
+  </div>`);
+  app.append(box);
+  $("#err-retry").onclick = () => route();
+  resetKb();
+}
 
 addEventListener("hashchange", route);
 addEventListener("focus", applyTheme);

@@ -351,6 +351,45 @@ select.inline {
 .x { border: none; background: none; font-size: 1.5rem; line-height: 1; padding: 0 var(--sm); color: var(--muted); min-height: 0; }
 .x:hover { background: none; color: var(--text); }
 
+/* -- table toolbar: filter chips + text search -------------------------- */
+.tbl-search {
+  width: auto; flex: 1; min-width: 120px; max-width: 260px;
+  padding: 4px var(--xl);
+  background: rgba(var(--bg-rgb), 0.6);
+}
+.tbl-search::placeholder { color: var(--dim); }
+.clear-filters {
+  border: none; background: none; color: var(--muted);
+  text-decoration: underline; padding: var(--xs) var(--sm); min-height: 0;
+}
+.clear-filters:hover { background: none; color: var(--text); }
+
+/* -- toasts: a response to an action, self-dismissing ------------------- */
+#toasts {
+  position: fixed; right: var(--huge); bottom: var(--huge); z-index: 40;
+  display: flex; flex-direction: column; gap: var(--lg);
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  background: var(--surface);
+  border: var(--border-w) solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  padding: var(--xl) var(--xxl);
+  font-size: 0.917rem; max-width: 320px;
+  box-shadow: 0 6px 24px -8px rgba(0, 0, 0, 0.5);
+  animation: rise var(--t-enter) var(--ease-out) both;
+}
+.toast.ok { border-left-color: var(--ok); }
+.toast.warn { border-left-color: var(--warn); }
+.toast.danger { border-left-color: var(--danger); }
+.toast.leaving { animation: fade var(--t-state) var(--ease-out) reverse forwards; }
+
+/* -- full-screen error keeps a way back -------------------------------- */
+.errpage { padding: var(--huge) 0; }
+.errpage .err { font-size: 1rem; margin-bottom: var(--xxl); }
+
 /* -- motion: responses, never idle --------------------------------------- */
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
@@ -387,5 +426,8 @@ select.inline {
   .modal-body { flex: 1; padding-bottom: var(--huge); }
   .modal-body form .row.between { flex-direction: column-reverse; align-items: stretch; gap: var(--lg); }
   .modal-body form .row.between .row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--lg); }
+  #toasts { left: var(--xxl); right: var(--xxl); top: var(--xxl); bottom: auto; }
+  .toast { max-width: none; }
+  .tbl-search { max-width: none; }
 }
 @keyframes sheet { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }

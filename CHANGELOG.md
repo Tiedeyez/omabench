@@ -4,6 +4,31 @@ Every release here is a real `git log` you can read yourself.
 
 ## Unreleased
 
+### Usability & navigation pass
+
+Every button and action taken through the UI now confirms itself, and walking a
+long list no longer means a modal per row.
+
+- **Live text filter** on every module table. Type to narrow the rows already on
+  screen — instant, keeps focus, combines with the chip filters. `/` focuses it,
+  `Escape` clears it, `Enter` opens the first match. The row count shows
+  `N of M (filtered)` with a **clear** affordance.
+- **Toasts.** A save, delete, inline edit, copy, export or import now says so —
+  bottom-right on desktop, top on mobile, click or wait to dismiss. No idle
+  chatter; only after an action lands.
+- **Native date pickers.** Every `YYYY-MM-DD` field is a real date input now.
+- **Delete a project** from the charter sheet (type the name to confirm — it
+  cascades). **Import a project** from the projects list (the file picker the
+  export always implied).
+- **Unsaved-changes guard** — editing a sheet then dismissing it asks first.
+- **Milestones** stat on the overview now links to the Plan tab like the others.
+- **Download .md** beside every *Copy Markdown*, for the generated docs and the
+  shared digest.
+- **Errors keep a way back** — a failed route shows Retry + Back instead of
+  replacing the page with red text.
+
+### Smartsheet study
+
 Studied against Smartsheet, Jira and Azure DevOps, then took the three things
 that were actually missing rather than the ones that demo well.
 
