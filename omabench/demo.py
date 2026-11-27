@@ -108,6 +108,8 @@ RAID = [
      "D. Ashworth", None),
     ("decision", "Magic link over a new password", "", "", "closed",
      "Agreed 2026-08-27, subject to Security sign-off (RSK-002).", "S. Baptiste", None),
+    ("decision", "Whether the pilot includes guest-checkout orders", "", "", "open",
+     "Needs the sponsor's call before the pilot scope is frozen.", "D. Ashworth", "2026-11-20"),
 ]
 
 MILESTONES = [

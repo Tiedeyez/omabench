@@ -198,8 +198,11 @@ label { display: block; font-size: 0.833rem; color: var(--muted); margin: var(--
 .stat .n { font-size: 1.667rem; font-weight: 700; line-height: 1.2; }
 .stat .k { color: var(--muted); font-size: 0.833rem; text-transform: uppercase; letter-spacing: 0.06em; }
 
-.tabs { display: flex; gap: var(--xxs); border-bottom: var(--border-w) solid var(--line); margin: var(--huge) 0 var(--xxl); }
+/* twelve tabs do not fit a narrow window — the strip scrolls rather than
+   pushing the whole page sideways */
+.tabs { display: flex; gap: var(--xxs); border-bottom: var(--border-w) solid var(--line); margin: var(--huge) 0 var(--xxl); overflow-x: auto; }
 .tabs button {
+  white-space: nowrap; flex: none;
   border: none; background: none; border-radius: 0; min-height: 0;
   border-bottom: 2px solid transparent;
   padding: var(--lg) var(--xxl); color: var(--muted);
@@ -412,8 +415,7 @@ select.inline {
   header { padding: var(--lg) var(--xxl); }
   .brand .tag { display: none; }
   .row.between { align-items: flex-start; }
-  .tabs { overflow-x: auto; }
-  .tabs button { white-space: nowrap; padding: var(--lg) var(--xl); }
+  .tabs button { padding: var(--lg) var(--xl); }
   .cards { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
   .field-inline { grid-template-columns: 1fr; }
@@ -431,3 +433,201 @@ select.inline {
   .tbl-search { max-width: none; }
 }
 @keyframes sheet { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+/* -- dashboard ------------------------------------------------------------- */
+/* One screen of where a project stands. Three rules shape everything below:
+ *
+ *  - Text wears the text colour. The palette's `--muted` and `--dim` do not
+ *    reach 7:1 on every theme, so nothing inside `.dash` uses them; hierarchy
+ *    comes from size and weight, and the one quieter ink (`--dx-sub`) is the
+ *    text colour pulled a little toward the background — still past AAA.
+ *  - Colour never carries a meaning alone. Each status is a tone: a colour, a
+ *    texture, and its name printed beside it.
+ *  - Marks are drawn in SVG, not CSS backgrounds, so they survive printing.
+ */
+.dash { --dx-sub: var(--text); --dx-rule: rgba(var(--text-rgb), 0.16); }
+@supports (color: color-mix(in srgb, red, blue)) {
+  .dash { --dx-sub: color-mix(in srgb, var(--text) 88%, var(--bg)); }
+}
+.dx-defs { position: absolute; }
+.dash a { color: var(--text); border-bottom: none; text-decoration: underline;
+          text-decoration-color: var(--line); text-underline-offset: 3px; }
+.dash a:hover { text-decoration-color: var(--text); }
+.dash a:focus-visible, .dash button:focus-visible, .dash a.kb, .dash button.kb {
+  outline: 2px solid var(--text); outline-offset: 2px; border-radius: var(--radius);
+}
+.dash h2:focus { outline: none; }
+.dx-sub, .dx-foot, .dx-empty, .dx-asof { color: var(--dx-sub); }
+.dx-sub, .dx-foot { font-size: 0.917rem; }
+.dx-top { margin: var(--xs) 0 var(--lg); }
+.dx-top h1 { margin: 0; }
+.dash .dx-print { color: var(--text); }
+.dx-note {
+  border: var(--border-w) solid var(--warn); border-radius: var(--radius);
+  padding: var(--lg) var(--xxl); margin-bottom: var(--xxl);
+}
+
+/* tones: one colour + one texture per meaning */
+.t-good { --tone: var(--ok); }      .dx-ink-good { fill: var(--ok); }
+.t-active { --tone: var(--info); }  .dx-ink-active { fill: var(--info); }
+.t-warn { --tone: var(--warn); }    .dx-ink-warn { fill: var(--warn); }
+.t-soon { --tone: var(--warn); }    .dx-ink-soon { fill: var(--warn); }
+.t-blocked { --tone: var(--warn); } .dx-ink-blocked { fill: var(--warn); }
+.t-late { --tone: var(--danger); }  .dx-ink-late { fill: var(--danger); }
+.t-bad { --tone: var(--danger); }   .dx-ink-bad { fill: var(--danger); }
+.t-idle { --tone: rgba(var(--text-rgb), 0.62); }
+.t-aside { --tone: rgba(var(--text-rgb), 0.62); } .dx-ink-aside { fill: rgba(var(--text-rgb), 0.3); }
+.t-other { --tone: rgba(var(--text-rgb), 0.62); } .dx-ink-other { fill: rgba(var(--text-rgb), 0.62); }
+
+.dx-sw {
+  display: inline-block; flex: none; width: 12px; height: 12px;
+  border: 1px solid var(--tone); margin-right: var(--md); vertical-align: -1px;
+}
+.dx-sw svg, .dx-seg svg { display: block; width: 100%; height: 100%; }
+
+/* the segmented bar: one whole split into parts, a surface gap between them */
+.dx-bar { display: flex; gap: 2px; height: 14px; width: 100%; min-width: 0; }
+.dx-bar-empty { border: 1px dashed var(--dx-rule); }
+.dx-segwrap { display: block; flex: 0 1 0; min-width: 5px; }
+.dash a.dx-segwrap { text-decoration: none; }
+.dx-seg { display: block; height: 100%; border: 1px solid var(--tone); overflow: hidden; }
+.dx-segwrap:hover .dx-seg { outline: 1px solid var(--text); }
+
+.dx-legend, .dx-kinds, .dx-list, .dx-work, .dx-ms { list-style: none; margin: 0; padding: 0; }
+.dx-legend { display: flex; flex-wrap: wrap; gap: var(--xs) var(--huge); margin-top: var(--md); font-size: 0.917rem; }
+.dx-legend a, .dx-legend span { white-space: nowrap; }
+.dash .dx-legend a { text-decoration-color: transparent; }
+.dash .dx-legend a:hover { text-decoration-color: var(--text); }
+.dx-n { font-weight: 700; }
+.dx-key { margin: 0 0 var(--lg); }
+.dx-code { font-weight: 600; white-space: nowrap; }
+
+/* headline tiles */
+.dx-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: var(--xxl); }
+.dash a.dx-tile { display: block; text-decoration: none; }
+.dash a.dx-tile:hover { background: var(--fill-hi); border-color: var(--text); }
+.dash .stat .k { color: var(--dx-sub); }
+.dx-tile .s { color: var(--dx-sub); font-size: 0.833rem; margin-top: var(--xxs); }
+
+/* cards */
+.dx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xxl); align-items: start; }
+.dx-card {
+  background: var(--surface); border: var(--border-w) solid var(--line);
+  border-radius: var(--radius); padding: var(--xxxl) var(--huge); min-width: 0;
+}
+.dx-card.wide { grid-column: 1 / -1; }
+.dx-card[id] { scroll-margin-top: 56px; }   /* a tile that jumps here must clear the sticky header */
+.dx-card h2 { margin: 0 0 var(--xl); }
+.dx-card h3 { margin: var(--xxl) 0 var(--xs); font-size: 0.917rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.dx-count { font-weight: 400; }
+.dx-count::before { content: "· "; }
+.dx-lead { margin: 0 0 var(--lg); }
+.dx-foot { margin: var(--xl) 0 0; }
+.dx-empty { margin: 0; }
+.dx-more { margin-top: var(--lg); }
+
+/* progress */
+.dx-prow { display: grid; grid-template-columns: 8rem minmax(0, 1fr) 12rem; gap: var(--xs) var(--huge); align-items: start; padding: var(--lg) 0; }
+.dx-prow + .dx-prow { border-top: 1px solid var(--dx-rule); }
+.dx-plabel { font-weight: 600; }
+.dx-pnum { text-align: right; }
+.dx-pnum strong { font-size: 1.333rem; }
+
+/* milestones: a row each, so every one has its name and its date in words;
+   the track on the right places them in time */
+.dx-ms-wrap { position: relative; margin-top: var(--lg); }
+.dx-ms-row {
+  display: grid; grid-template-columns: 8rem minmax(0, 1fr) 17rem 30%;
+  gap: 0 var(--xxl); align-items: center; min-height: 26px; padding: var(--xxs) 0;
+}
+.dx-ms-row + .dx-ms-row { border-top: 1px solid var(--dx-rule); }
+.dx-state { white-space: nowrap; }
+.dx-ms-name { overflow-wrap: anywhere; }
+.dx-ms-when .dx-sub { white-space: nowrap; margin-left: var(--md); }
+.dx-track { position: relative; align-self: stretch; min-height: 22px; }
+.dx-mark { position: absolute; top: 50%; transform: translate(-50%, -50%) rotate(45deg); line-height: 0; }
+.dx-mark .dx-sw { margin: 0; vertical-align: 0; background: var(--surface); }
+.dx-axis { min-height: 20px; }
+.dx-tick { position: absolute; top: 0; transform: translateX(-50%); font-size: 0.833rem; white-space: nowrap; color: var(--dx-sub); }
+.dx-overlay { position: absolute; top: 0; bottom: 0; right: 0; width: 30%; pointer-events: none; }
+.dx-today { position: absolute; top: 20px; bottom: 0; border-left: 2px solid var(--text); margin-left: -1px; }
+
+/* lists of things with a date and an owner */
+.dx-list li {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "what what what what" "date kind who late";
+  gap: 0 var(--xxl); padding: var(--md) 0;
+}
+.dx-list.dx-nodate li { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "what what what" "kind who late"; }
+.dx-list.dx-pair li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "what what" "who late"; }
+.dx-list li + li, .dx-work li + li { border-top: 1px solid var(--dx-rule); }
+.dx-what { grid-area: what; overflow-wrap: anywhere; }
+.dx-date { grid-area: date; } .dx-kind { grid-area: kind; white-space: nowrap; }
+.dx-who { grid-area: who; overflow-wrap: anywhere; } .dx-late { grid-area: late; text-align: right; white-space: nowrap; }
+.dx-date, .dx-kind, .dx-who, .dx-late { font-size: 0.917rem; color: var(--dx-sub); }
+.dx-late { font-weight: 600; }
+
+/* risks and issues */
+.dx-rrow { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0 var(--xxl); padding: var(--md) 0; }
+.dx-rlabel { font-weight: 600; }
+.dx-rlabel .dx-sub { display: block; font-weight: 400; }
+.dx-kinds { display: flex; flex-wrap: wrap; gap: var(--xs) var(--huge); margin-top: var(--lg); padding-top: var(--lg); border-top: 1px solid var(--dx-rule); font-size: 0.917rem; }
+
+/* workload */
+.dx-work li { display: grid; grid-template-columns: 12rem minmax(90px, 1fr) minmax(0, 1.5fr); gap: var(--xs) var(--huge); align-items: center; padding: var(--md) 0; }
+.dx-wname { font-weight: 600; overflow-wrap: anywhere; justify-self: start; }
+.dx-wsaid { font-size: 0.917rem; color: var(--dx-sub); }
+
+/* all projects */
+.dash table.list th { color: var(--dx-sub); }
+.dx-table td { vertical-align: top; }
+.dx-table .num { text-align: right; }
+.dx-tprog { min-width: 190px; }
+.dx-tprog .dx-bar { margin: var(--sm) 0 var(--xs); }
+.dx-tnext { min-width: 200px; }
+.dx-table + .dx-key, .scroll-x + .dx-key { margin-top: var(--xxl); }
+
+@media screen {
+  .dx-capped:not(.dx-open) > .dx-extra { display: none; }
+}
+@media (max-width: 860px) {
+  .dx-grid { grid-template-columns: minmax(0, 1fr); }
+  .dx-ms-row { grid-template-columns: 8rem minmax(0, 1fr); }
+  .dx-ms-when { grid-column: 2; }
+  .dx-track, .dx-overlay, .dx-axis { display: none; }
+  .dx-prow { grid-template-columns: minmax(0, 1fr) auto; }
+  .dx-pmain { grid-column: 1 / -1; grid-row: 2; }
+  .dx-work li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dx-wsaid { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .dx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .dx-card { padding: var(--xxl); }
+  .dx-ms-row { grid-template-columns: minmax(0, 1fr); padding: var(--md) 0; }
+  .dx-ms-when { grid-column: 1; }
+  .dx-rrow, .dx-work li { grid-template-columns: minmax(0, 1fr); }
+  .dx-list li { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "what what what" "date kind late" "who who who"; }
+}
+
+/* -- print: ink on paper, whatever theme the screen is wearing ------------ */
+/* The live theme is written onto the root element as inline custom
+   properties; `!important` here is what lets paper override it. */
+@media print {
+  :root {
+    --bg: #fff !important; --surface: #fff !important; --surface-2: #f1f1f1 !important;
+    --text: #000 !important; --text-rgb: 0, 0, 0 !important; --bg-rgb: 255, 255, 255 !important;
+    --muted: #2b2b2b !important; --dim: #3a3a3a !important; --bright: #000 !important;
+    --accent: #000 !important; --accent-rgb: 0, 0, 0 !important; --accent-fg: #fff !important;
+    --ok: #1c6b34 !important; --warn: #8a5600 !important; --danger: #a31515 !important; --info: #1d4f9c !important;
+  }
+  html, body { height: auto; background: #fff; }
+  header, .tabs, .crumbs, #toasts, .modal-wrap, .kbhint, button { display: none !important; }
+  main { max-width: none; padding: 0; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .dash a, .dash a.kb, .dash a:focus-visible { outline: none; text-decoration: none; }
+  .dx-card, .dx-tile, .dx-prow, .dx-ms-row, .dx-list li, .dx-work li, table.list tr { break-inside: avoid; }
+  .dx-card h2 { break-after: avoid; }
+  .dx-grid { gap: 10pt; }
+}

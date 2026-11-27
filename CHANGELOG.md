@@ -2,7 +2,71 @@
 
 Every release here is a real `git log` you can read yourself.
 
-## Unreleased
+## 0.3.0 — unreleased
+
+The version in the tree is 0.3.0; it has not been tagged.
+
+### Dashboard
+
+The first tab of a project used to be eight counts. It is now the answer to
+"where does this stand?" — on one screen, from rows the app already holds.
+Nothing new is stored and nothing new is asked of you.
+
+- **Progress.** Tasks, requirements and stories as one bar each: done, in
+  progress, blocked, not started. Rejected and deferred requirements are *set
+  aside* — shown, but not counted as unfinished work, so the percentage is of
+  what is still wanted.
+- **Milestones on a timeline.** A row each, so every one has its name and its
+  date in words, with a track that places them in time against a rule for
+  today. Hit, missed, at risk, due soon, planned — and **overdue**, which is a
+  milestone whose date has passed and which nobody has marked hit or missed.
+- **Overdue, and due in the next 14 days.** Open tasks, milestones, action
+  items and RAID items in one list each, oldest first, with who owns it.
+- **Test cases by status** and **requirement coverage**. Coverage is the
+  traceability matrix's own rule — a story *and* a test — plus which half is
+  missing where it is not met. One definition of "traced", now three
+  renderings.
+- **Risks and issues by impact**, the highest first, and **decisions waiting**
+  with who they are waiting on and for how long.
+- **Workload by assignee** — open tasks on one scale for everyone, overdue
+  count, open actions. Names are grouped exactly as they were typed.
+- **All projects on one line** (`Overview` on the projects page): progress,
+  next milestone, overdue, open risks and issues.
+
+Three decisions shaped it:
+
+- **Every figure is a link to the list it was counted from**, and is counted by
+  the *stored* status, so the number and the list cannot disagree. That needed
+  links into a filtered list — `#/p/3/plan?tasks.status=blocked` — which the
+  router now understands for every module table. A status the app does not
+  know (the API has never policed them) is counted and shown rather than
+  dropped: the totals always add up to the number of rows.
+- **Colour never carries a meaning alone.** Each state is a colour *and* a
+  texture, with its name and its count beside it. Marks are SVG rather than CSS
+  backgrounds because browsers drop backgrounds on paper — and there is a print
+  layout now, black on white whatever theme the screen is wearing.
+- **Text is held to WCAG AAA (7:1).** Inside the dashboard nothing uses the
+  palette's muted ink; hierarchy comes from size and weight instead. That is
+  measured on the built-in palette; under a live Omarchy theme the dashboard is
+  as legible as that theme's own text colour on its own background.
+
+Also:
+
+- `GET /api/projects/<id>/dashboard` and `GET /api/overview[?space=<key>]`
+  return what the screens draw. `omabench project dashboard <project>` and
+  `omabench overview` print it; `--json` on either gives the same payload.
+- **Spaces.** The overview serves exactly the projects `GET /api/projects`
+  already serves, with the same `space` filter. Nothing was added under
+  `/api/spaces/`, where the private space is refused by name — the shared
+  digest is still the only thing a shared surface is given.
+- On the dashboard `j`/`k` walk the links in reading order and focus follows
+  the cursor, so a screen reader hears where it went and `Enter` opens it.
+- The RAID list can filter by impact. A filter that has no chip of its own (a
+  link asking for *delivered* requirements) gets one while it is in force.
+- The tab strip scrolls in a narrow window instead of pushing the page
+  sideways.
+- The demo project gained a decision that is still waiting on its sponsor.
+- `#/p/<id>/overview` still opens the first tab.
 
 ### Usability & navigation pass
 

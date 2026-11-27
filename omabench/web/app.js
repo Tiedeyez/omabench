@@ -160,7 +160,11 @@ function setCursor(items, activate) {
 function paintCursor() {
   kb.items.forEach((el, n) => el.classList.toggle("kb", n === kb.i));
   const el = kb.items[kb.i];
-  if (el) el.scrollIntoView({ block: "nearest" });
+  if (!el) return;
+  el.scrollIntoView({ block: "nearest" });
+  // where the cursor is a real link, focus follows it — a screen reader hears
+  // where the cursor went, and Enter is the link's own activation
+  if (el.matches("a[href]") && $("#modal").hidden) el.focus({ preventScroll: true });
 }
 function moveCursor(d) {
   if (!kb.items.length) return;
@@ -310,7 +314,7 @@ const MODULES = {
 
   raid: {
     label: "RAID", endpoint: "raid", noun: "RAID item",
-    filters: [["kind", RAID_KINDS], ["status", RAID_STATUS]],
+    filters: [["kind", RAID_KINDS], ["status", RAID_STATUS], ["impact", LEVELS]],
     columns: [
       { k: "code", label: "ID", cls: "mono" },
       { k: "kind", label: "Kind", render: r => pill(r.kind) },
@@ -447,7 +451,7 @@ const DOCS = [
   ["brd", "BRD"],
 ];
 
-const TABS = ["overview", "requirements", "stories", "test_cases", "trace",
+const TABS = ["dashboard", "requirements", "stories", "test_cases", "trace",
               "raid", "plan", "stakeholders", "meetings", "actions", "activity", "docs"];
 const TAB_LABEL = { test_cases: "Tests", trace: "Traceability", docs: "Docs", plan: "Plan", raid: "RAID" };
 
@@ -457,7 +461,8 @@ let space = "";
 async function viewProjects() {
   const [list, spaces] = await Promise.all([api("GET", "/api/projects"), api("GET", "/api/spaces")]);
   app.innerHTML = "";
-  app.append(h(`<div class="row between"><h1>Projects</h1><div class="row"><button id="imp">Import</button><button class="primary" id="np">New project</button></div></div>`));
+  app.append(h(`<div class="row between"><h1>Projects</h1><div class="row"><button id="ov">Overview</button><button id="imp">Import</button><button class="primary" id="np">New project</button></div></div>`));
+  $("#ov").onclick = () => { location.hash = "#/overview"; };
 
   const impFile = h(`<input type="file" accept=".json,application/json" hidden>`);
   app.append(impFile);
@@ -529,7 +534,7 @@ async function viewSpaceDigest(key) {
 
 // -- one project ---------------------------------------------------------- //
 async function viewProject(id, tab, arg) {
-  tab = TABS.includes(tab) ? tab : "overview";
+  tab = TABS.includes(tab) ? tab : "dashboard";   // "overview" was this tab's old name
   const s = await api("GET", `/api/projects/${id}/summary`);
   const p = s.project, c = s.counts;
   app.innerHTML = "";
@@ -578,7 +583,7 @@ async function viewProject(id, tab, arg) {
   const panel = h(`<div></div>`);
   app.append(panel);
 
-  if (tab === "overview") return renderOverview(panel, id, c);
+  if (tab === "dashboard") return renderDashboard(panel, id, c);
   if (tab === "trace") return renderTrace(panel, id);
   if (tab === "plan") return renderPlan(panel, id);
   if (tab === "activity") return renderActivity(panel, id);
@@ -586,7 +591,11 @@ async function viewProject(id, tab, arg) {
   return renderModule(panel, id, tab);
 }
 
-function renderOverview(panel, id, c) {
+// The counts the summary endpoint has always returned. The dashboard replaced
+// this as the first tab; it remains as what is drawn when the page is newer
+// than the server behind it (static files are read fresh on every request, the
+// Python is not — so an upgrade leaves that gap until the server restarts).
+function renderCounts(panel, id, c) {
   const keys = [["requirements", "requirements"], ["requirements_open", "open reqs"],
     ["stories", "stories"], ["risks_open", "open risks"], ["issues_open", "open issues"],
     ["stakeholders", "stakeholders"], ["actions_open", "open actions"], ["milestones", "milestones"]];
@@ -600,6 +609,476 @@ function renderOverview(panel, id, c) {
   });
   panel.append(stats);
   panel.append(h(`<p class="muted caption" style="margin-top:var(--huge)">Everything generated — charter, register, traceability matrix, RAID log, BRD — is under Docs, built from these rows.</p>`));
+}
+
+// -- dashboard ------------------------------------------------------------- //
+// Where the project stands, on one screen. Every figure is a count of rows the
+// other tabs own, counted by the stored status, and every figure is a link to
+// the list it was counted from — so the dashboard can be checked, not trusted.
+//
+// Nothing here means something by colour alone. A status is drawn as a *tone*:
+// a colour AND a texture, always beside its name and its count. The textures
+// are SVG patterns rather than CSS backgrounds because browsers drop
+// backgrounds when printing, and a printed dashboard has to keep its charts.
+const DX_TONES = {
+  good:    "solid",      // done · passed · hit · traced
+  active:  "hatch",      // in progress
+  warn:    "dots",       // at risk · partly · medium impact
+  soon:    "hatch",      // due soon
+  blocked: "cross",      // blocked
+  bad:     "solid",      // failed · missed · high impact
+  late:    "hatch",      // overdue
+  idle:    "none",       // not started · not run · planned (an outline, no fill)
+  aside:   "solid",      // set aside · low impact
+  other:   "lines",      // a status this version does not know
+};
+const DX_DEFS = `<svg class="dx-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>
+  <pattern id="dx-pat-active" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="dx-ink-active" width="3" height="6"/></pattern>
+  <pattern id="dx-pat-warn" width="6" height="6" patternUnits="userSpaceOnUse"><circle class="dx-ink-warn" cx="3" cy="3" r="1.7"/></pattern>
+  <pattern id="dx-pat-soon" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect class="dx-ink-soon" width="3" height="6"/></pattern>
+  <pattern id="dx-pat-late" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect class="dx-ink-late" width="3" height="6"/></pattern>
+  <pattern id="dx-pat-blocked" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="dx-ink-blocked" width="1.8" height="6"/><rect class="dx-ink-blocked" width="6" height="1.8"/></pattern>
+  <pattern id="dx-pat-other" width="6" height="5" patternUnits="userSpaceOnUse"><rect class="dx-ink-other" width="6" height="2"/></pattern>
+</defs></svg>`;
+const dxFill = (tone) => {
+  const kind = DX_TONES[tone] || "lines";
+  if (kind === "none") return "";
+  return kind === "solid"
+    ? `<svg aria-hidden="true" focusable="false"><rect class="dx-ink-${tone}" width="100%" height="100%"/></svg>`
+    : `<svg aria-hidden="true" focusable="false"><rect width="100%" height="100%" fill="url(#dx-pat-${DX_TONES[tone] ? tone : "other"})"/></svg>`;
+};
+const dxSwatch = (tone) => `<span class="dx-sw t-${tone}">${dxFill(tone)}</span>`;
+
+const BUCKET_TONE = { done: "good", in_progress: "active", blocked: "blocked", not_started: "idle", set_aside: "aside", other: "other" };
+const BUCKET_LABEL = { done: "Done", in_progress: "In progress", blocked: "Blocked", not_started: "Not started", set_aside: "Set aside", other: "Other" };
+const OUTCOME_TONE = { pass: "good", partial: "warn", fail: "bad", blocked: "blocked", not_run: "idle", other: "other" };
+const OUTCOME_LABEL = { pass: "Passed", partial: "Partly passed", fail: "Failed", blocked: "Blocked", not_run: "Not run", other: "Other" };
+const IMPACT_TONE = { high: "bad", medium: "warn", low: "aside", "": "idle" };
+const MS_TONE = { hit: "good", missed: "bad", overdue: "late", at_risk: "warn", due_soon: "soon", planned: "idle" };
+const MS_LABEL = { hit: "Hit", missed: "Missed", overdue: "Overdue", at_risk: "At risk", due_soon: "Due soon", planned: "Planned" };
+
+const dxName = (s) => (s === "" || s == null ? "No status" : titleize(s));
+const dxWhen = (days) => {
+  if (days == null) return "no date";
+  if (days === 0) return "today";
+  const n = Math.abs(days), unit = n === 1 ? "day" : "days";
+  return days > 0 ? `in ${n} ${unit}` : `${n} ${unit} late`;
+};
+const dxPlural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + "s")}`;
+// a link into a tab, optionally with that tab's list already filtered
+const dxHref = (pid, tab, filters) => {
+  const qs = Object.entries(filters || {}).filter(([, v]) => v !== "" && v != null)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  return `#/p/${pid}/${tab}${qs ? "?" + qs : ""}`;
+};
+const dxLink = (...a) => esc(dxHref(...a));        // the same, ready for an attribute
+
+// One whole split into parts. `parts`: [{ tone, count, label, href }].
+// `of` is the scale the bar is drawn against (default: its own total), so
+// several bars can share one scale and be compared by length.
+function dxBar(parts, label, of) {
+  const live = parts.filter(p => p.count > 0);
+  const total = live.reduce((n, p) => n + p.count, 0);
+  if (!total) return `<div class="dx-bar dx-bar-empty" role="img" aria-label="${esc(label)}: nothing yet"></div>`;
+  const said = live.map(p => `${p.label} ${p.count}`).join(", ");
+  const segs = live.map(p => {
+    const tip = `${p.label}: ${p.count} of ${total} (${Math.round(100 * p.count / total)}%)`;
+    const body = `<span class="dx-seg t-${p.tone}" title="${esc(tip)}">${dxFill(p.tone)}</span>`;
+    return p.href
+      ? `<a class="dx-segwrap" style="flex-grow:${p.count}" href="${esc(p.href)}" tabindex="-1" aria-hidden="true">${body}</a>`
+      : `<span class="dx-segwrap" style="flex-grow:${p.count}">${body}</span>`;
+  }).join("");
+  const width = of && of > total ? ` style="width:${(100 * total / of).toFixed(2)}%"` : "";
+  return `<div class="dx-bar" role="img" aria-label="${esc(label)}: ${esc(said)}"${width}>${segs}</div>`;
+}
+// The legend is the chart's table view: every part, named, counted, and linked.
+function dxLegend(parts) {
+  const live = parts.filter(p => p.count > 0);
+  if (!live.length) return "";
+  return `<ul class="dx-legend">${live.map(p => {
+    const inner = `${dxSwatch(p.tone)}<span class="dx-lname">${esc(p.label)}</span> <span class="dx-n">${p.count}</span>`;
+    return `<li>${p.href ? `<a href="${esc(p.href)}">${inner}</a>` : `<span>${inner}</span>`}</li>`;
+  }).join("")}</ul>`;
+}
+// Long lists start short. Screen only — print shows every row.
+function dxCap(list, limit, onChange) {
+  const kids = [...list.children];
+  if (kids.length <= limit) return null;
+  const extra = kids.length - limit;
+  kids.slice(limit).forEach(k => k.classList.add("dx-extra"));
+  list.classList.add("dx-capped");
+  const b = h(`<button type="button" class="dx-more" aria-expanded="false">Show ${extra} more</button>`);
+  b.onclick = () => {
+    const open = list.classList.toggle("dx-open");
+    b.setAttribute("aria-expanded", String(open));
+    b.textContent = open ? "Show fewer" : `Show ${extra} more`;
+    onChange();
+  };
+  return b;
+}
+
+async function renderDashboard(panel, id, counts) {
+  let d;
+  try { d = await api("GET", `/api/projects/${id}/dashboard`); }
+  catch (ex) {
+    panel.append(h(`<div class="dx-note">The dashboard could not be loaded (${esc(ex.message)}). If Omabench was just updated, restart the server to pick it up. The counts below are still current.</div>`));
+    return renderCounts(panel, id, counts);
+  }
+  const root = h(`<div class="dash"></div>`);
+  root.innerHTML = DX_DEFS;
+  panel.append(root);
+  // j/k walks every link on the page in reading order; Print goes last so the
+  // cursor starts on the first figure rather than on a button
+  const recursor = () => {
+    const stops = [...root.querySelectorAll("a[href]:not([aria-hidden]), button")].filter(el => el.offsetParent !== null);
+    setCursor([...stops.filter(el => !el.matches(".dx-print")), ...stops.filter(el => el.matches(".dx-print"))],
+      (i, el) => el.click());
+  };
+
+  const p = d.project, head = d.progress.headline, ms = d.milestones, due = d.due;
+  const cov = d.coverage, raid = d.raid, tests = d.tests;
+  const TAB_OF = { tasks: "plan", requirements: "requirements", stories: "stories" };
+  // "open" on this page is every status that is not closed — the link has to
+  // ask the list for exactly those statuses, or its count would not match
+  const live = (block) => block.by_status.map(e => e.status || "none").join("|");
+
+  // -- as of ---------------------------------------------------------------- //
+  const dates = [`As of ${esc(d.today)}`];
+  if (p.start_date) dates.push(`started ${esc(p.start_date)}`);
+  if (p.target_date) {
+    const days = Math.round((parseD(p.target_date) - parseD(d.today)) / DAY);
+    dates.push(`target ${esc(p.target_date)}${isNaN(days) ? "" : ` (${dxWhen(days)})`}`);
+  }
+  const top = h(`<div class="row between dx-top"><div class="dx-asof">${dates.join(" · ")}</div><button type="button" class="ghost dx-print">Print</button></div>`);
+  top.querySelector("button").onclick = () => window.print();
+  root.append(top);
+
+  // -- headline tiles -------------------------------------------------------- //
+  const oldest = due.overdue.length ? -due.overdue[0].days : 0;
+  const high = (raid.risks.by_impact.find(e => e.impact === "high") || {}).count || 0;
+  const tiles = [
+    { n: head.basis ? `${head.percent}%` : "—", k: "done",
+      s: head.basis ? `${head.done} of ${head.total} ${head.basis}` : "nothing tracked yet",
+      href: dxHref(id, TAB_OF[head.basis] || "plan") },
+    { n: ms.total ? `${ms.counts.hit}/${ms.total}` : "—", k: "milestones hit",
+      s: ms.next ? (ms.next.days < 0 ? `next is ${dxWhen(ms.next.days)}` : `next ${dxWhen(ms.next.days)}`)
+        : (ms.total ? "none upcoming" : "none set"),
+      href: dxHref(id, "plan") },
+    { n: due.overdue.length, k: "overdue",
+      s: due.overdue.length ? `oldest ${dxPlural(oldest, "day")} late` : "nothing late", jump: "dx-overdue" },
+    { n: due.upcoming.length, k: `due in ${due.horizon_days} days`, s: `to ${due.until}`, jump: "dx-upcoming" },
+    { n: raid.risks.open, k: "open risks", s: raid.risks.open ? `${high} high impact` : "none open",
+      href: dxHref(id, "raid", { "raid.kind": "risk", "raid.status": live(raid.risks) }) },
+    { n: raid.issues.open, k: "open issues", s: raid.issues.open ? "not yet closed" : "none open",
+      href: dxHref(id, "raid", { "raid.kind": "issue", "raid.status": live(raid.issues) }) },
+    { n: cov.total ? `${cov.covered}/${cov.total}` : "—", k: "requirements traced",
+      s: cov.total ? dxPlural(cov.gaps, "gap") : "none logged", href: dxHref(id, "trace") },
+    { n: raid.decisions_pending.length, k: "decisions waiting",
+      s: raid.decisions_pending.length ? "not yet decided" : "none waiting", jump: "dx-decisions" },
+  ];
+  const tileRow = h(`<div class="stats dx-tiles">${tiles.map(t =>
+    `<a class="stat dx-tile" href="${esc(t.href || dxHref(id, "dashboard"))}"${t.jump ? ` data-jump="${t.jump}"` : ""}>` +
+    `<div class="n">${esc(t.n)}</div><div class="k">${esc(t.k)}</div><div class="s">${esc(t.s)}</div></a>`).join("")}</div>`);
+  // a tile whose list is further down this page scrolls to it — an in-page
+  // anchor would be read by the router as a route
+  tileRow.querySelectorAll("[data-jump]").forEach(a => a.onclick = (e) => {
+    e.preventDefault();
+    const card = root.querySelector("#" + a.dataset.jump);
+    card.scrollIntoView({ block: "start", behavior: "auto" });
+    card.querySelector("h2").focus({ preventScroll: true });
+  });
+  root.append(tileRow);
+
+  const grid = h(`<div class="dx-grid"></div>`);
+  root.append(grid);
+  const card = (title, opts = {}) => {
+    const c = h(`<section class="dx-card${opts.wide ? " wide" : ""}"${opts.id ? ` id="${opts.id}"` : ""}>` +
+      `<h2 tabindex="-1">${opts.href ? `<a href="${esc(opts.href)}">${esc(title)}</a>` : esc(title)}` +
+      `${opts.count != null ? ` <span class="dx-count">${esc(opts.count)}</span>` : ""}</h2></section>`);
+    grid.append(c);
+    return c;
+  };
+  const empty = (c, text) => c.append(h(`<p class="dx-empty">${esc(text)}</p>`));
+
+  // -- progress ------------------------------------------------------------- //
+  {
+    const c = card("Progress", { wide: true });
+    const rows = [["tasks", "Tasks"], ["requirements", "Requirements"], ["stories", "Stories"]]
+      .filter(([k]) => d.progress[k].total);
+    if (!rows.length) empty(c, "No tasks, requirements or stories yet — nothing to measure progress against.");
+    for (const [k, label] of rows) {
+      const f = d.progress[k], tab = TAB_OF[k];
+      const byStatus = f.by_status.filter(e => e.count);
+      const parts = Object.keys(BUCKET_TONE).map(b => {
+        const mine = byStatus.filter(e => e.bucket === b);
+        return { tone: BUCKET_TONE[b], count: f.buckets[b], label: BUCKET_LABEL[b],
+          // one status behind the segment: link to exactly that list
+          href: dxHref(id, tab, mine.length === 1 ? { [`${k}.status`]: mine[0].status } : {}) };
+      });
+      const legend = byStatus.map(e => ({ tone: BUCKET_TONE[e.bucket], count: e.count, label: dxName(e.status),
+        href: dxHref(id, tab, { [`${k}.status`]: e.status }) }));
+      const aside = f.buckets.set_aside ? `, ${f.buckets.set_aside} set aside` : "";
+      c.append(h(`<div class="dx-prow">
+        <div class="dx-plabel"><a href="${dxLink(id, tab)}">${label}</a></div>
+        <div class="dx-pmain">${dxBar(parts, label)}${dxLegend(legend)}</div>
+        <div class="dx-pnum"><strong>${f.percent_done}%</strong> done<br><span class="dx-sub">${f.buckets.done} of ${f.active}${aside}</span></div>
+      </div>`));
+    }
+  }
+
+  // -- milestones ------------------------------------------------------------ //
+  {
+    const c = card("Milestones", { wide: true, href: dxHref(id, "plan"), count: ms.total || null });
+    if (!ms.total) empty(c, "No milestones yet. Add them on the Plan tab.");
+    else {
+      const said = Object.entries(ms.counts).filter(([, n]) => n)
+        .map(([s, n]) => ({ tone: MS_TONE[s], count: n, label: MS_LABEL[s],
+          href: ["hit", "missed", "at_risk"].includes(s) ? dxHref(id, "plan", { "milestones.status": s }) : dxHref(id, "plan") }));
+      c.append(h(dxLegend(said)));
+
+      const dated = ms.items.filter(m => m.due_date);
+      const stamps = [...dated.map(m => parseD(m.due_date)), parseD(d.today),
+        parseD(p.start_date), parseD(p.target_date)].filter(Boolean);
+      let lo = Math.min(...stamps), hi = Math.max(...stamps);
+      if (hi - lo < 14 * DAY) hi = lo + 14 * DAY;
+      const pad = (hi - lo) * 0.05; lo -= pad; hi += pad;
+      const pct = (ms2) => (((ms2 - lo) / (hi - lo)) * 100).toFixed(2);
+
+      const list = h(`<ol class="dx-ms"></ol>`);
+      if (dated.length) {
+        // month ticks, thinned so the labels never touch
+        const ticks = [];
+        const d0 = new Date(lo); d0.setUTCDate(1); d0.setUTCHours(0, 0, 0, 0);
+        for (let t = d0.getTime(); t <= hi; t = Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth() + 1, 1))
+          if (t >= lo) ticks.push(t);
+        const step = Math.max(1, Math.ceil(ticks.length / 5));
+        const axis = ticks.filter((t, n) => n % step === 0 && pct(t) > 7 && pct(t) < 93).map(t =>
+          `<span class="dx-tick" style="left:${pct(t)}%">${new Date(t).toLocaleDateString("en", { month: "short", timeZone: "UTC" })} ${new Date(t).getUTCFullYear()}</span>`).join("");
+        list.append(h(`<li class="dx-ms-row dx-axis" aria-hidden="true"><span></span><span></span><span></span><span class="dx-track">${axis}</span></li>`));
+      }
+      for (const m of ms.items) {
+        const tone = MS_TONE[m.state] || "idle";
+        const when = !m.due_date ? "no date" : (m.state === "hit" || m.state === "missed") ? m.due_date : `${m.due_date} · ${dxWhen(m.days)}`;
+        const work = m.tasks_total ? ` <span class="dx-sub">${m.tasks_done}/${m.tasks_total} tasks done</span>` : "";
+        const mark = m.due_date ? `<span class="dx-mark" style="left:${pct(parseD(m.due_date))}%">${dxSwatch(tone)}</span>` : "";
+        list.append(h(`<li class="dx-ms-row">
+          <span class="dx-state">${dxSwatch(tone)}${MS_LABEL[m.state] || esc(titleize(m.state))}</span>
+          <a class="dx-ms-name" href="${dxLink(id, "plan", { "milestones.q": m.name })}">${esc(m.name)}</a>
+          <span class="dx-ms-when">${esc(when)}${work}</span>
+          <span class="dx-track" aria-hidden="true">${mark}</span>
+        </li>`));
+      }
+      const wrap = h(`<div class="dx-ms-wrap"></div>`);
+      wrap.append(list);
+      if (dated.length)
+        wrap.append(h(`<div class="dx-overlay" aria-hidden="true"><div class="dx-today" style="left:${pct(parseD(d.today))}%"></div></div>`));
+      c.append(wrap);
+      const more = dxCap(list, 13, recursor);
+      if (more) c.append(more);
+      if (dated.length) c.append(h(`<p class="dx-foot">The vertical rule is today, ${esc(d.today)}. A milestone is overdue when its date has passed and it is marked neither hit nor missed.</p>`));
+    }
+  }
+
+  // -- overdue, and due soon ------------------------------------------------- //
+  const dueCard = (key, title, idAttr, none) => {
+    const items = due[key];
+    const c = card(title, { id: idAttr, count: items.length });
+    if (!items.length) return empty(c, none);
+    const list = h(`<ul class="dx-list"></ul>`);
+    for (const i of items) {
+      const find = i.code || i.label;
+      list.append(h(`<li>
+        <span class="dx-date">${esc(i.due_date)}</span>
+        <span class="dx-kind">${esc(titleize(i.type))}</span>
+        <a class="dx-what" href="${dxLink(id, i.tab, { [`${i.module}.q`]: find })}">${i.code ? `<span class="dx-code">${esc(i.code)}</span> ` : ""}${esc(i.label)}</a>
+        <span class="dx-who">${esc(i.type === "milestone" ? "" : (i.owner || "Unassigned"))}</span>
+        <span class="dx-late">${esc(dxWhen(i.days))}</span>
+      </li>`));
+    }
+    c.append(list);
+    const more = dxCap(list, 8, recursor);
+    if (more) c.append(more);
+  };
+  dueCard("overdue", "Overdue", "dx-overdue", "Nothing is past its date.");
+  dueCard("upcoming", `Due in the next ${due.horizon_days} days`, "dx-upcoming", `Nothing falls due before ${due.until}.`);
+
+  // -- tests ------------------------------------------------------------------ //
+  {
+    const c = card("Test cases", { href: dxHref(id, "test_cases"), count: tests.total || null });
+    if (!tests.total) empty(c, "No test cases yet.");
+    else {
+      const seen = tests.by_status.filter(e => e.count);
+      const parts = Object.keys(OUTCOME_TONE).map(o => {
+        const mine = seen.filter(e => e.outcome === o);
+        return { tone: OUTCOME_TONE[o], count: tests.outcomes[o], label: OUTCOME_LABEL[o],
+          href: dxHref(id, "test_cases", mine.length === 1 ? { "test_cases.status": mine[0].status } : {}) };
+      });
+      const rank = Object.keys(OUTCOME_TONE);           // legend in the bar's order
+      const legend = [...seen].sort((a, b) => rank.indexOf(a.outcome) - rank.indexOf(b.outcome)).map(e => ({ tone: OUTCOME_TONE[e.outcome], count: e.count, label: dxName(e.status),
+        href: dxHref(id, "test_cases", { "test_cases.status": e.status }) }));
+      c.append(h(`<p class="dx-lead"><strong>${tests.outcomes.pass} of ${tests.total}</strong> passed${tests.outcomes.fail ? ` · <strong>${tests.outcomes.fail}</strong> failed` : ""}${tests.outcomes.not_run ? ` · ${tests.outcomes.not_run} not run` : ""}</p>`));
+      c.append(h(`<div>${dxBar(parts, "Test cases by status")}${dxLegend(legend)}</div>`));
+    }
+  }
+
+  // -- coverage --------------------------------------------------------------- //
+  {
+    const c = card("Requirement coverage", { href: dxHref(id, "trace"), count: cov.total || null });
+    if (!cov.total) empty(c, "No requirements to trace yet.");
+    else {
+      const b = cov.breakdown, href = dxHref(id, "trace");
+      const parts = [
+        { tone: "good", count: b.traced, label: "Story and test (traced)", href },
+        { tone: "active", count: b.tests_only, label: "Test only", href },
+        { tone: "warn", count: b.stories_only, label: "Story only", href },
+        { tone: "idle", count: b.untraced, label: "Neither", href },
+      ];
+      c.append(h(`<p class="dx-lead"><strong>${cov.covered} of ${cov.total}</strong> traced · must-haves <strong>${cov.must_covered} of ${cov.must_total}</strong></p>`));
+      c.append(h(`<div>${dxBar(parts, "Requirements by coverage")}${dxLegend(parts)}</div>`));
+      const gaps = cov.uncovered.slice(0, 12).map(g => `<span class="dx-code">${esc(g)}</span>`).join(", ");
+      c.append(h(`<p class="dx-foot">A requirement is traced when it has at least one story and one test case.${cov.gaps ? ` Gaps: ${gaps}${cov.gaps > 12 ? ` and ${cov.gaps - 12} more` : ""}.` : ""}</p>`));
+    }
+  }
+
+  // -- risks and issues -------------------------------------------------------- //
+  {
+    const c = card("Risks and issues", { href: dxHref(id, "raid") });
+    const kinds = raid.kinds.filter(k => k.total);
+    if (!kinds.length) empty(c, "Nothing in the RAID log yet.");
+    else {
+      const scale = Math.max(raid.risks.open, raid.issues.open);
+      for (const [kind, label, block] of [["risk", "Risks", raid.risks], ["issue", "Issues", raid.issues]]) {
+        const parts = block.by_impact.map(e => ({ tone: IMPACT_TONE[e.impact], count: e.count,
+          label: e.impact ? `${titleize(e.impact)} impact` : "Unrated",
+          href: dxHref(id, "raid", { "raid.kind": kind, "raid.impact": e.impact || "none", "raid.status": live(block) }) }));
+        c.append(h(`<div class="dx-rrow">
+          <div class="dx-rlabel"><a href="${dxLink(id, "raid", { "raid.kind": kind, "raid.status": live(block) })}">${label}</a> <span class="dx-sub">${block.open} open</span></div>
+          <div>${block.open ? dxBar(parts, `Open ${label.toLowerCase()} by impact`, scale) + dxLegend(parts) : `<span class="dx-sub">None open.</span>`}</div>
+        </div>`));
+      }
+      c.append(h(`<ul class="dx-kinds">${kinds.map(k =>
+        `<li><a href="${dxLink(id, "raid", { "raid.kind": k.kind })}">${esc(titleize(k.kind))}s <span class="dx-n">${k.open}</span> open of ${k.total}</a></li>`).join("")}</ul>`));
+      if (raid.top.length) {
+        const list = h(`<ul class="dx-list dx-nodate"></ul>`);
+        for (const r of raid.top) list.append(h(`<li>
+          <span class="dx-kind">${dxSwatch(IMPACT_TONE[r.impact] || "idle")}${esc(r.impact ? titleize(r.impact) : "Unrated")}</span>
+          <a class="dx-what" href="${dxLink(id, "raid", { "raid.q": r.code })}"><span class="dx-code">${esc(r.code)}</span> ${esc(r.summary)}</a>
+          <span class="dx-who">${esc(r.owner || "No owner")}</span>
+          <span class="dx-late">${esc(r.status === "open" ? "" : titleize(r.status))}</span>
+        </li>`));
+        c.append(h(`<h3>Highest impact first${raid.top_total > raid.top.length ? ` — ${raid.top.length} of ${raid.top_total}` : ""}</h3>`));
+        c.append(list);
+        const more = dxCap(list, 5, recursor);
+        if (more) c.append(more);
+      }
+    }
+  }
+
+  // -- decisions waiting ------------------------------------------------------- //
+  {
+    const waiting = raid.decisions_pending;
+    const c = card("Decisions waiting", { id: "dx-decisions", count: waiting.length });
+    if (!waiting.length) empty(c, "No decision is waiting on anyone.");
+    else {
+      const list = h(`<ul class="dx-list dx-pair"></ul>`);
+      for (const r of waiting) {
+        const when = r.due_date ? `due ${r.due_date} · ${dxWhen(r.days)}`
+          : r.age_days != null ? `open ${dxPlural(r.age_days, "day")}` : "";
+        list.append(h(`<li>
+          <a class="dx-what" href="${dxLink(id, "raid", { "raid.q": r.code })}"><span class="dx-code">${esc(r.code)}</span> ${esc(r.summary)}</a>
+          <span class="dx-who">${r.owner ? `Waiting on ${esc(r.owner)}` : "Waiting — no owner"}</span>
+          <span class="dx-late">${esc(when)}</span>
+        </li>`));
+      }
+      c.append(list);
+      const more = dxCap(list, 8, recursor);
+      if (more) c.append(more);
+    }
+  }
+
+  // -- workload ---------------------------------------------------------------- //
+  {
+    const c = card("Workload", { wide: true, href: dxHref(id, "plan") });
+    const people = d.workload;
+    if (!people.length) empty(c, "No tasks or actions are assigned to anyone yet.");
+    else {
+      const scale = Math.max(1, ...people.map(w => w.open_tasks));
+      const list = h(`<ul class="dx-work"></ul>`);
+      for (const w of people) {
+        const who = w.assignee || "Unassigned";
+        const find = { "tasks.q": w.assignee || "unassigned" };
+        const parts = [
+          { tone: "active", count: w.tasks.doing, label: "Doing", href: dxHref(id, "plan", { ...find, "tasks.status": "doing" }) },
+          { tone: "blocked", count: w.tasks.blocked, label: "Blocked", href: dxHref(id, "plan", { ...find, "tasks.status": "blocked" }) },
+          { tone: "idle", count: w.tasks.todo, label: "Todo", href: dxHref(id, "plan", { ...find, "tasks.status": "todo" }) },
+          { tone: "other", count: w.tasks.other, label: "Other status", href: dxHref(id, "plan", find) },
+        ];
+        const said = [`<strong>${w.open_tasks}</strong> open`];
+        for (const part of parts) if (part.count) said.push(`${part.count} ${part.label.toLowerCase()}`);
+        if (w.overdue_tasks) said.push(`<strong>${w.overdue_tasks}</strong> overdue`);
+        if (w.open_actions) said.push(dxPlural(w.open_actions, "open action"));
+        if (w.tasks.done) said.push(`${w.tasks.done} done`);
+        list.append(h(`<li>
+          <a class="dx-wname" href="${dxLink(id, "plan", find)}">${esc(who)}</a>
+          <span class="dx-wbar">${w.open_tasks ? dxBar(parts, `${who}, open tasks`, scale) : ""}</span>
+          <span class="dx-wsaid">${said.join(" · ")}</span>
+        </li>`));
+      }
+      const key = [["active", "Doing"], ["blocked", "Blocked"], ["idle", "Todo"]];
+      if (people.some(w => w.tasks.other)) key.push(["other", "Other status"]);
+      c.append(h(`<ul class="dx-legend dx-key" aria-hidden="true">${key.map(([tone, name]) => `<li><span>${dxSwatch(tone)}${name}</span></li>`).join("")}</ul>`));
+      c.append(list);
+      const more = dxCap(list, 10, recursor);
+      if (more) c.append(more);
+      c.append(h(`<p class="dx-foot">Bar length is open tasks, on one scale for everyone. Names are grouped exactly as they were typed.</p>`));
+    }
+  }
+
+  recursor();
+}
+
+// -- all projects, one line each ------------------------------------------- //
+async function viewOverview() {
+  const o = await api("GET", "/api/overview" + (space ? `?space=${encodeURIComponent(space)}` : ""));
+  app.innerHTML = "";
+  app.append(h(`<div class="crumbs"><a href="#/">Projects</a> / overview</div>`));
+  const root = h(`<div class="dash"></div>`);
+  root.innerHTML = DX_DEFS;
+  app.append(root);
+  const top = h(`<div class="row between dx-top"><h1>All projects${space ? ` in ${esc(space)}` : ""}</h1><button type="button" class="ghost dx-print">Print</button></div>`);
+  top.querySelector("button").onclick = () => window.print();
+  root.append(top);
+  root.append(h(`<div class="dx-asof">As of ${esc(o.today)} · ${dxPlural(o.projects.length, "project")}${space ? ` · filtered to the ${esc(space)} space (change it on the Projects page)` : ""}</div>`));
+  if (!o.projects.length) { root.append(h(`<p class="dx-empty">No projects here yet.</p>`)); return; }
+
+  const tbl = h(`<table class="list dx-table"><thead><tr><th>Project</th><th>Status</th><th>Progress</th><th>Next milestone</th><th class="num">Overdue</th><th class="num">Risks</th><th class="num">Issues</th></tr></thead><tbody></tbody></table>`);
+  const tb = tbl.querySelector("tbody");
+  for (const r of o.projects) {
+    const g = r.progress, b = g.buckets || {};
+    const parts = Object.keys(BUCKET_TONE).filter(k => k !== "set_aside")
+      .map(k => ({ tone: BUCKET_TONE[k], count: b[k] || 0, label: BUCKET_LABEL[k] }));
+    const prog = g.basis
+      ? `${dxBar(parts, `${r.name} progress`)}<div class="dx-sub"><strong>${g.percent}%</strong> · ${g.done} of ${g.total} ${esc(g.basis)}</div>`
+      : `<span class="dx-sub">Nothing tracked yet</span>`;
+    const nx = r.next_milestone;
+    const next = nx
+      ? `${dxSwatch(MS_TONE[nx.state] || "idle")}${esc(nx.name)}<div class="dx-sub">${esc(nx.due_date)} · ${esc(dxWhen(nx.days))}</div>`
+      : `<span class="dx-sub">${r.milestones.total ? "None upcoming" : "None set"}</span>`;
+    const tr = h(`<tr style="cursor:pointer">
+      <td><a href="#/p/${r.id}">${esc(r.name)}</a>${r.space && r.space !== "personal" ? ` <span class="dx-sub">${esc(r.space)}</span>` : ""}</td>
+      <td>${esc(titleize(r.status))}</td>
+      <td class="dx-tprog">${prog}</td>
+      <td class="dx-tnext">${next}</td>
+      <td class="num">${r.overdue}</td><td class="num">${r.risks_open}</td><td class="num">${r.issues_open}</td>
+    </tr>`);
+    tr.onclick = () => { location.hash = `#/p/${r.id}`; };
+    tb.append(tr);
+  }
+  const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); root.append(wrap);
+  root.append(h(`<ul class="dx-legend dx-key" aria-hidden="true">${["done", "in_progress", "blocked", "not_started", "other"].map(k =>
+    `<li><span>${dxSwatch(BUCKET_TONE[k])}${BUCKET_LABEL[k]}</span></li>`).join("")}</ul>`));
+  root.append(h(`<p class="dx-foot">Progress is tasks done where a project has tasks, otherwise requirements delivered, otherwise stories done. Overdue counts open tasks, milestones, actions and RAID items past their date.</p>`));
+  setCursor([...tb.children], (i) => { location.hash = `#/p/${o.projects[i].id}`; });
 }
 
 // -- inline cell editing --------------------------------------------------- //
@@ -659,9 +1138,13 @@ async function renderModule(panel, pid, key, opts = {}) {
   const anyChip = () => (M.filters || []).some(([g]) => fs[g]);
   for (const [group, values] of (M.filters || [])) {
     filters.append(h(`<span class="muted caption">${esc(group)}</span>`));
-    for (const v of values) {
+    // a link from the dashboard can filter on a value that has no chip of its
+    // own (a delivered requirement, a decided decision) — show it, so the
+    // filter in force is always visible and can be clicked off
+    const shown = fs[group] && !values.includes(fs[group]) ? [...values, fs[group]] : values;
+    for (const v of shown) {
       const on = fs[group] === v;
-      const b = h(`<button class="pill"${on ? ' style="border-color:var(--accent);color:var(--text)"' : ""}>${esc(titleize(v))}</button>`);
+      const b = h(`<button class="pill"${on ? ' style="border-color:var(--accent);color:var(--text)"' : ""}>${esc(titleize(v.replace(/\|/g, " or ")))}</button>`);
       b.onclick = () => { fs[group] = on ? "" : v; route(); };
       filters.append(b);
     }
@@ -692,8 +1175,14 @@ async function renderModule(panel, pid, key, opts = {}) {
     } : {});
   bar.querySelector("[data-add]").onclick = () => sheet(null);
 
+  // A chip sets one value. A link from the dashboard can ask for alternatives
+  // ("open|mitigating" — everything still live) and for the empty value
+  // ("none" — a risk nobody has rated), because that is what it counted.
   let chipped = rows;
-  for (const [group] of (M.filters || [])) if (fs[group]) chipped = chipped.filter(r => r[group] === fs[group]);
+  for (const [group] of (M.filters || [])) if (fs[group]) {
+    const want = fs[group].split("|");
+    chipped = chipped.filter(r => want.includes(String(r[group] ?? "") || "none"));
+  }
 
   if (!rows.length) {
     panel.append(h(`<div class="empty">No ${esc(M.noun)}s yet. Press <span class="mono">n</span> to add one.</div>`));
@@ -1129,9 +1618,30 @@ function resetKb() {
   kb.onTab = null; kb.onTabIndex = null; kb.onNew = null; kb.onSearch = null;
 }
 
+// A link into a filtered list: `#/p/3/plan?tasks.status=blocked&tasks.q=Dana`.
+// Each `module.group=value` is loaded into that module's filter state — the
+// same state the chips and the search box write — and then the query is taken
+// off the address, so the chips stay free to change it afterwards.
+function takeHashFilters() {
+  const raw = location.hash || "";
+  const at = raw.indexOf("?");
+  if (at < 0) return;
+  const fresh = new Set();
+  for (const [k, v] of new URLSearchParams(raw.slice(at + 1))) {
+    const dot = k.indexOf(".");
+    const mod = k.slice(0, dot), group = k.slice(dot + 1);
+    if (dot < 1 || !group || !MODULES[mod]) continue;
+    if (!fresh.has(mod)) { filterState[mod] = {}; fresh.add(mod); }
+    filterState[mod][group] = v;
+  }
+  history.replaceState(null, "", raw.slice(0, at));
+}
+
 function route() {
   resetKb();
+  takeHashFilters();
   const m = (location.hash || "#/").slice(1).split("/").filter(Boolean);
+  if (m[0] === "overview") return viewOverview().catch(showErr);
   if (m[0] === "p" && m[1]) return viewProject(m[1], m[2], m[3]).catch(showErr);
   if (m[0] === "s" && m[1]) return viewSpaceDigest(m[1]).catch(showErr);
   return viewProjects().catch(showErr);

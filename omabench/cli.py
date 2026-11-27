@@ -7,6 +7,8 @@
     project show <key|id>
     project charter <key|id>               print the generated charter (Markdown)
     project status  <key|id>               print the generated status report
+    project dashboard <key|id> [--json]    where the project stands, at a glance
+    overview [--space S] [--json]          every project on one line
     req add <project> <title> [--priority must|should|could|wont] [--kind ...]
     reqs <project>                          list requirements
 
@@ -84,6 +86,24 @@ def cmd_project_doc(args, sub):
     conn = _conn(args)
     pid = _resolve_project(conn, args.ref)
     print(_api(conn, "GET", f"/api/projects/{pid}/{sub}")["body_md"])
+
+
+def cmd_project_dashboard(args):
+    from . import dashboard
+    conn = _conn(args)
+    pid = _resolve_project(conn, args.ref)
+    d = _api(conn, "GET", f"/api/projects/{pid}/dashboard")
+    print(json.dumps(d, indent=2, default=str) if args.json
+          else dashboard.render_text(d), end="" if not args.json else "\n")
+
+
+def cmd_overview(args):
+    from . import dashboard
+    conn = _conn(args)
+    o = _api(conn, "GET", "/api/overview",
+             query={"space": args.space} if args.space else None)
+    print(json.dumps(o, indent=2, default=str) if args.json
+          else dashboard.render_overview_text(o), end="" if not args.json else "\n")
 
 
 def cmd_req_add(args):
@@ -214,6 +234,17 @@ def build_parser() -> argparse.ArgumentParser:
         x = prs.add_parser(name, help=f"print the generated {name} (Markdown)")
         x.add_argument("ref")
         x.set_defaults(func=lambda args, _s=name: cmd_project_doc(args, _s))
+
+    x = prs.add_parser("dashboard", help="where the project stands: progress, milestones, "
+                                         "what is due, tests, RAID, workload")
+    x.add_argument("ref")
+    x.add_argument("--json", action="store_true", help="the same data the web dashboard draws")
+    x.set_defaults(func=cmd_project_dashboard)
+
+    ov = sub.add_parser("overview", help="every project on one line: progress, next milestone")
+    ov.add_argument("--space", help="only projects in this space")
+    ov.add_argument("--json", action="store_true")
+    ov.set_defaults(func=cmd_overview)
 
     r = sub.add_parser("req", help="requirement operations")
     rs = r.add_subparsers(dest="sub", required=True)

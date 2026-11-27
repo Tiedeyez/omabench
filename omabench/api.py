@@ -14,7 +14,7 @@ import re
 import sqlite3
 from typing import Any
 
-from . import db, reports
+from . import dashboard, db, reports
 
 Json = dict[str, Any]
 
@@ -103,6 +103,16 @@ def _route(method, path, query, body, conn):
         if method != "POST":
             raise ApiError(405, method)
         return 201, import_project(conn, body or {})
+
+    # Every project on one line. It serves exactly the projects the plain
+    # `/api/projects` list does (and takes the same `space` filter), so it is a
+    # local view like that list — it is deliberately NOT mounted under
+    # `/api/spaces/`, where the private space has to be refused.
+    if path == "/api/overview":
+        if method != "GET":
+            raise ApiError(405, method)
+        return 200, dashboard.overview(conn, query.get("space") or None,
+                                       query.get("today"))
 
     # -- spaces ---------------------------------------------------------- #
     # `/api/spaces`                 what spaces exist
@@ -255,6 +265,8 @@ def _project_sub(conn, pid, sub, query):
     _get(conn, "project", pid)  # 404 if missing
     if sub == "summary":
         return _project_summary(conn, pid)
+    if sub == "dashboard":
+        return dashboard.project(conn, pid, query.get("today"))
     if sub == "charter":
         return {"kind": "charter", "body_md": reports.charter(conn, pid)}
     if sub == "status":
