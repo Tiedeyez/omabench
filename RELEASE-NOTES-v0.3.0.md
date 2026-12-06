@@ -52,6 +52,7 @@ Found in a review before this first release, and fixed:
   a DNS-rebinding page could read it. The server now answers only to its own
   `Host`, refuses cross-site writes, accepts only JSON bodies, caps body size
   and sends a Content-Security-Policy.
+- Several table columns drew stored text as HTML. Every cell is now escaped.
 - Importing a crafted project file could inject SQL through its keys. Import
   now keeps only real column names.
 

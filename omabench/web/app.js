@@ -294,7 +294,7 @@ const MODULES = {
       { k: "kind", label: "Type" },
       { k: "status", label: "Status", render: r => st(r.status), edit: REQ_STATUS },
       { k: "title", label: "Requirement" },
-      { k: "source_id", label: "Raised by", cls: "muted", render: (r, c) => (c.stakeholders.find(s => s.id === r.source_id) || {}).name || "—" },
+      { k: "source_id", label: "Raised by", cls: "muted", render: (r, c) => esc((c.stakeholders.find(s => s.id === r.source_id) || {}).name || "—") },
     ],
     fields: (r, c) => [
       { name: "title", label: "Requirement (one line)", value: r.title || "" },
@@ -317,7 +317,7 @@ const MODULES = {
       { k: "code", label: "ID", cls: "mono" },
       { k: "epic", label: "Epic", cls: "muted" },
       { k: "i_want", label: "Story", render: r => r.as_a ? `As ${esc(r.as_a)}, I want ${esc(r.i_want)}` : esc(r.i_want || "—") },
-      { k: "points", label: "Pts", render: r => r.points ?? "—" },
+      { k: "points", label: "Pts", render: r => esc(r.points ?? "—") },
       { k: "status", label: "Status", render: r => st(r.status), edit: STORY_STATUS },
     ],
     fields: (r) => [
@@ -338,7 +338,7 @@ const MODULES = {
       { k: "code", label: "ID", cls: "mono" },
       { k: "title", label: "Test case" },
       { k: "status", label: "Status", render: r => st(r.status), edit: TEST_STATUS },
-      { k: "last_run", label: "Last run", cls: "muted", render: r => r.last_run || "—" },
+      { k: "last_run", label: "Last run", cls: "muted", render: r => esc(r.last_run || "—") },
     ],
     fields: (r) => [
       { name: "title", label: "Test case", value: r.title || "" },
@@ -356,9 +356,9 @@ const MODULES = {
       { k: "code", label: "ID", cls: "mono" },
       { k: "kind", label: "Kind", render: r => pill(r.kind) },
       { k: "summary", label: "Item" },
-      { k: "impact", label: "Impact", render: r => r.impact ? titleize(r.impact) : "—", edit: ["", ...LEVELS] },
+      { k: "impact", label: "Impact", render: r => esc(r.impact ? titleize(r.impact) : "—"), edit: ["", ...LEVELS] },
       { k: "status", label: "Status", render: r => st(r.status), edit: RAID_STATUS },
-      { k: "owner", label: "Owner", cls: "muted", render: r => r.owner || "—" },
+      { k: "owner", label: "Owner", cls: "muted", render: r => esc(r.owner || "—") },
     ],
     fields: (r) => [
       { name: "kind", label: "Kind", type: "select", options: RAID_KINDS, value: r.kind || "risk" },
@@ -378,11 +378,11 @@ const MODULES = {
     filters: [["influence", LEVELS], ["interest", LEVELS]],
     columns: [
       { k: "name", label: "Name" },
-      { k: "role", label: "Role", render: r => r.role || "—" },
-      { k: "org", label: "Org", cls: "muted", render: r => r.org || "—" },
+      { k: "role", label: "Role", render: r => esc(r.role || "—") },
+      { k: "org", label: "Org", cls: "muted", render: r => esc(r.org || "—") },
       { k: "influence", label: "Influence", render: r => pill(r.influence), edit: LEVELS },
       { k: "interest", label: "Interest", render: r => pill(r.interest), edit: LEVELS },
-      { k: "raci", label: "RACI", cls: "mono", render: r => r.raci || "—" },
+      { k: "raci", label: "RACI", cls: "mono", render: r => esc(r.raci || "—") },
     ],
     fields: (r) => [
       { name: "name", label: "Name", value: r.name || "" },
@@ -400,8 +400,8 @@ const MODULES = {
     label: "Meetings", endpoint: "meetings", noun: "meeting",
     columns: [
       { k: "met_on", label: "Date", cls: "mono" },
-      { k: "title", label: "Meeting", render: r => r.title || "—" },
-      { k: "attendees", label: "Attendees", cls: "muted", render: r => r.attendees || "—" },
+      { k: "title", label: "Meeting", render: r => esc(r.title || "—") },
+      { k: "attendees", label: "Attendees", cls: "muted", render: r => esc(r.attendees || "—") },
     ],
     fields: (r) => [
       { name: "met_on", label: "Date", value: r.met_on || new Date().toISOString().slice(0, 10) },
@@ -417,7 +417,7 @@ const MODULES = {
     filters: [["status", MS_STATUS]],
     columns: [
       { k: "name", label: "Milestone" },
-      { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
+      { k: "due_date", label: "Due", cls: "mono", render: r => esc(r.due_date || "—") },
       { k: "status", label: "Status", render: r => r.status === "at_risk"
           ? st("at_risk", "warn") : st(r.status), edit: MS_STATUS },
     ],
@@ -434,10 +434,10 @@ const MODULES = {
     filters: [["status", TASK_STATUS]],
     columns: [
       { k: "title", label: "Task" },
-      { k: "assignee", label: "Assignee", cls: "muted", render: r => r.assignee || "unassigned" },
+      { k: "assignee", label: "Assignee", cls: "muted", render: r => esc(r.assignee || "unassigned") },
       { k: "milestone_id", label: "Milestone", cls: "muted",
-        render: (r, c) => (c.milestones.find(m => m.id === r.milestone_id) || {}).name || "—" },
-      { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
+        render: (r, c) => esc((c.milestones.find(m => m.id === r.milestone_id) || {}).name || "—") },
+      { k: "due_date", label: "Due", cls: "mono", render: r => esc(r.due_date || "—") },
       { k: "status", label: "Status", render: r => r.status === "blocked"
           ? st("blocked", "warn") : st(r.status), edit: TASK_STATUS },
     ],
@@ -468,8 +468,8 @@ const MODULES = {
     filters: [["status", ACTION_STATUS]],
     columns: [
       { k: "description", label: "Action" },
-      { k: "owner", label: "Owner", render: r => r.owner || "unassigned" },
-      { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
+      { k: "owner", label: "Owner", render: r => esc(r.owner || "unassigned") },
+      { k: "due_date", label: "Due", cls: "mono", render: r => esc(r.due_date || "—") },
       { k: "status", label: "Status", render: r => st(r.status), edit: ACTION_STATUS },
     ],
     fields: (r) => [

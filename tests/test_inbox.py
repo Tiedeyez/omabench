@@ -109,6 +109,20 @@ def brand_icon():
         assert b == {"available": False}, "oversized icon refused"
 
 
+def table_cells_are_escaped():
+    """Every table column that draws its own cell must escape what it draws:
+    a `render:` returns HTML, so one that hands back a stored string as-is puts
+    whatever someone typed (or an agent filed) into the page as markup."""
+    import re
+    js = (ROOT / "omabench" / "web" / "app.js").read_text(encoding="utf-8")
+    # a render may wrap onto continuation lines, which are indented further
+    renders = re.findall(r"render: (?:r|\(r, c\)) =>\s*([^\n]+(?:\n {10,}[^\n]+)*)", js)
+    assert len(renders) > 20, len(renders)
+    for body in renders:
+        assert re.search(r"\b(esc|st|pill)\(", body), body
+        assert not re.match(r"r\.\w+ (\|\||\?\?) ", body), body      # a bare stored value
+
+
 def import_ignores_unknown_columns():
     conn, _ = fresh()
     p = project(conn, "Source")
@@ -246,7 +260,7 @@ def demo_is_dated_from_today():
 
 
 if __name__ == "__main__":
-    for fn in (demo_is_dated_from_today, brand_icon, asks_round_trip, import_ignores_unknown_columns, server_guards,
+    for fn in (demo_is_dated_from_today, brand_icon, table_cells_are_escaped, asks_round_trip, import_ignores_unknown_columns, server_guards,
                cli_round_trip, skill_install):
         fn()
         print(f"ok  {fn.__name__}")

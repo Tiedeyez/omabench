@@ -101,6 +101,12 @@ Found in a review before the first public release:
   no framing), `nosniff` and `no-referrer`.
 - **Unbounded request bodies.** Bodies over 8 MiB are refused unread; a
   malformed `Content-Length`, non-JSON or non-object body is a clean 4xx.
+- **Stored text drawn as markup.** Sixteen table columns (owner, assignee,
+  role, org, attendees, meeting title and others) put what was typed into the
+  page unescaped, so a field containing HTML became live HTML. The
+  Content-Security-Policy stopped it running, but it is fixed at the source:
+  every cell is escaped, a test fails if one is not, and a sweep with a payload
+  in every field of every module found nothing left.
 - **Import trusted the file's keys as column names.** A crafted export could
   put SQL into the `INSERT`'s column list. Import now keeps only the table's
   real columns and rejects rows that are not objects.
