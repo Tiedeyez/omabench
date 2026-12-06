@@ -1409,7 +1409,7 @@ function renderTimeline(panel, p, milestones, tasks, links = []) {
   const pad = (hi - lo) * 0.04; lo -= pad; hi += pad;
   const pct = (ms) => ((ms - lo) / (hi - lo)) * 100;
 
-  const box = h(`<div class="tl"></div>`);
+  const box = h(`<div class="tl"><i class="tl-c nw"></i><i class="tl-c ne"></i><i class="tl-c sw"></i><i class="tl-c se"></i></div>`);
 
   // Tick granularity follows the span. A fortnight-long plan crosses no month
   // boundary, so month ticks would leave the axis blank.
@@ -1437,17 +1437,29 @@ function renderTimeline(panel, p, milestones, tasks, links = []) {
   box.append(ticks);
   // The today rule lives in an overlay that spans exactly the track area, so
   // its percentage is measured against the same box the bars are.
-  box.append(h(`<div class="tl-overlay"><div class="tl-today" style="left:${pct(now).toFixed(2)}%" title="today"></div></div>`));
+  const overlay = h(`<div class="tl-overlay"></div>`);
+  ticks.querySelectorAll(".tl-tick").forEach(t => overlay.append(h(`<div class="tl-grid" style="left:${t.style.left}"></div>`)));
+  for (const m of milestones) {            // a milestone is a gate the whole plan passes through
+    const d = parseD(m.due_date); if (!d) continue;
+    const cls = m.status === "hit" ? "hit" : m.status === "at_risk" ? "risk" : m.status === "missed" ? "missed" : "";
+    overlay.append(h(`<div class="tl-gate ${cls}" style="left:${pct(d).toFixed(2)}%"></div>`));
+  }
+  const nowTag = new Date(now).toLocaleDateString("en", { month: "short", day: "2-digit" }).toUpperCase();
+  overlay.append(h(`<div class="tl-today" style="left:${pct(now).toFixed(2)}%" title="today"><span>NOW \u00b7 ${esc(nowTag)}</span></div>`));
+  box.append(overlay);
 
-  const lane = (label, inner) => {
-    const row = h(`<div class="tl-row"><div class="tl-label">${esc(label)}</div><div class="tl-track"></div></div>`);
+  let laneNo = 0;
+  const lane = (label, inner, kind = "") => {
+    const no = String(++laneNo).padStart(2, "0");
+    const row = h(`<div class="tl-row ${kind}"><div class="tl-label" title="${esc(label)}"><span class="tl-no" aria-hidden="true">${no}</span>${esc(label)}</div><div class="tl-track"></div></div>`);
     row.querySelector(".tl-track").append(inner);
     return row;
   };
+  const days = (a, b) => Math.max(1, Math.round((b - a) / DAY));
   for (const m of milestones) {
     const d = parseD(m.due_date); if (!d) continue;
     const cls = m.status === "hit" ? "hit" : m.status === "at_risk" ? "risk" : m.status === "missed" ? "missed" : "";
-    box.append(lane(m.name, h(`<div class="tl-ms ${cls}" style="left:${pct(d).toFixed(2)}%" title="${esc(m.name)} — ${esc(m.due_date)}"></div>`)));
+    box.append(lane(m.name, h(`<div class="tl-ms ${cls}" style="left:${pct(d).toFixed(2)}%" title="${esc(m.name)} — ${esc(m.due_date)}"><span class="tl-dur">${esc(m.due_date.slice(5))}</span></div>`), "ms " + cls));
   }
 
   // -- dependencies -------------------------------------------------------- //
@@ -1480,14 +1492,27 @@ function renderTimeline(panel, p, milestones, tasks, links = []) {
     const crit = critical.has(tk.id) ? " crit" : "";
     const cls = tk.status === "done" ? "done" : tk.status === "blocked" ? "blocked" : "";
     const el = (s && e && e > s)
-      ? h(`<div class="tl-bar ${cls}${crit}" style="left:${pct(s).toFixed(2)}%;width:${(pct(e) - pct(s)).toFixed(2)}%" title="${esc(tk.title)}${critical.has(tk.id) ? " — critical path" : ""}"></div>`)
+      ? h(`<div class="tl-bar ${cls}${crit}" style="left:${pct(s).toFixed(2)}%;width:${(pct(e) - pct(s)).toFixed(2)}%" title="${esc(tk.title)} — ${esc(tk.start_date)} to ${esc(tk.due_date)}${critical.has(tk.id) ? " — critical path" : ""}"><span class="tl-dur">${days(s, e)}D</span></div>`)
       : h(`<div class="tl-pt ${cls}${crit}" style="left:${pct(s || e).toFixed(2)}%" title="${esc(tk.title)} — ${esc(tk.due_date || tk.start_date)}${critical.has(tk.id) ? " — critical path" : ""}"></div>`);
-    const row = lane(tk.title, el);
+    const row = lane(tk.title, el, (cls + crit).trim());
     box.append(row);
     taskRows.push({ id: tk.id, row, xStart: s || e, xEnd: e || s });
   }
 
   panel.append(h(`<h2 style="margin-top:0">Timeline</h2>`));
+  // the readout strip: the plan in five numbers
+  const target = parseD(p.target_date);
+  const critTasks = tasks.filter(t => critical.has(t.id));
+  const critDays = Math.round(critTasks.reduce((n, t) => n + durOf(t), 0));
+  const first = Math.min(...dated), last = Math.max(...dated);
+  const stat = (k, v, tone = "") => `<span class="tl-stat ${tone}"><span class="k">${k}</span><span class="v">${esc(v)}</span></span>`;
+  panel.append(h(`<div class="tl-hud">${[
+    stat("SPAN", `${days(first, last)}D`),
+    target ? stat(target >= now ? "T-MINUS" : "T-PLUS", `${days(Math.min(now, target), Math.max(now, target))}D`, target >= now ? "" : "warn") : "",
+    stat("TRACKS", String(laneNo)),
+    critTasks.length ? stat("CRITICAL PATH", `${critTasks.length} TASKS \u00b7 ${critDays}D`, "crit") : "",
+    stat("CONFLICTS", String(conflicts.length), conflicts.length ? "warn" : ""),
+  ].join("")}</div>`));
   panel.append(box);
   if (conflicts.length) {
     panel.append(h(`<div class="tl-conflict">${conflicts.length === 1
@@ -1495,7 +1520,7 @@ function renderTimeline(panel, p, milestones, tasks, links = []) {
       : `${conflicts.length} tasks start before a dependency is due`}</div>`));
   }
   drawTimelineArrows(box, edges, byId, taskRows, critical, pct);
-  panel.append(h(`<div class="muted caption" style="margin:var(--md) 0 var(--huge)">◆ milestone · ▬ task with a start and a due date · ▪ a due date only · → “this must finish first” · the accent chain is the critical path · the vertical rule is today</div>`));
+  panel.append(h(`<div class="tl-legend"><span><i class="tl-ms"></i>milestone and its gate</span><span><i class="lg-bar"></i>task, start to due</span><span><i class="lg-pt"></i>due date only</span><span><i class="lg-trace"></i>must finish first</span><span><i class="lg-trace crit"></i>critical path</span><span><i class="lg-trace bad"></i>starts too early</span><span><i class="lg-now"></i>now</span></div>`));
 }
 
 // Longest chain by duration, classic critical-path test: a task is on the
@@ -1542,11 +1567,12 @@ function criticalSet(tasks, depsOf, durOf) {
 // drift from where the bars actually are.
 function drawTimelineArrows(box, edges, byId, taskRows, critical, pct) {
   if (!edges.length || !taskRows.length) return;
-  const svg = h(`<svg class="tl-arrows" xmlns="http://www.w3.org/2000/svg"></svg>`);
+  const svg = h(`<svg class="tl-arrows" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges"></svg>`);
   box.append(svg);
   const rows = new Map(taskRows.map(t => [t.id, t]));
   const sb = svg.getBoundingClientRect();
   const track = taskRows[0].row.querySelector(".tl-track").getBoundingClientRect();
+  const rowH = taskRows[0].row.getBoundingClientRect().height;
   const xPx = (ms) => {
     const px = track.left - sb.left + (pct(ms) / 100) * track.width;
     return Math.round(Math.min(Math.max(px, 3), sb.width - 3));
@@ -1557,20 +1583,33 @@ function drawTimelineArrows(box, edges, byId, taskRows, critical, pct) {
     return Math.round(bb.top - sb.top + bb.height / 2);
   };
   svg.setAttribute("viewBox", `0 0 ${sb.width} ${sb.height}`);
+  // A `depends_on` link is dependent -> dependency (from_id needs to_id done
+  // first). The trace runs the way the work flows: out of the dependency's
+  // END, along right-angle runs like a circuit trace, into the dependent's
+  // START. When the dependent starts too early there is no room to run
+  // forwards, so the trace doubles back through the gap between two rows.
+  let out = "";
   for (const l of edges) {
-    const from = rows.get(l.from_id), to = rows.get(l.to_id);
-    if (!from || !to) continue;                      // dependency on a node with no dates — nothing to hang the arrow from
-    const x1 = xPx(from.xEnd), y1 = yOf(from.id);    // dependency's trailing edge
-    const x2 = xPx(to.xStart), y2 = yOf(to.id);      // dependent's leading edge
-    const crit = critical.has(l.to_id);
-    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len, uy = dy / len;              // unit vector for the head
-    const hx = 8, wing = 4 * hx / len;               // head length; wing spread scales with the arrow's own slope
-    const bx = x2 - ux * hx, by = y2 - uy * hx;
-    const px = -uy * wing, py = ux * wing;
-    svg.innerHTML += `<g class="tl-edge${crit ? " crit" : ""}"><line x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}"/>` +
-      `<polygon points="${x2},${y2} ${bx + px},${by + py} ${bx - px},${by - py}"/></g>`;
+    const dep = rows.get(l.to_id), kid = rows.get(l.from_id);
+    if (!dep || !kid) continue;                      // an end with no dates: nothing to hang the trace from
+    const x1 = xPx(dep.xEnd), y1 = yOf(dep.id);
+    const x2 = xPx(kid.xStart), y2 = yOf(kid.id);
+    const crit = critical.has(l.to_id) && critical.has(l.from_id);
+    const early = kid.xStart < dep.xEnd;
+    const down = y2 >= y1 ? 1 : -1;
+    let d;
+    if (x2 - x1 >= 14) d = `M${x1} ${y1}H${x1 + 6}V${y2}H${x2 - 3}`;
+    else {
+      const gap = y2 - down * Math.round(rowH / 2);
+      d = `M${x1} ${y1}H${x1 + 6}V${gap}H${x2 - 10}V${y2}H${x2 - 3}`;
+    }
+    const cls = `tl-edge${crit ? " crit" : ""}${early ? " bad" : ""}`;
+    out += `<g class="${cls}"><path d="${d}"/>` +
+      (crit && !early ? `<path class="tl-pulse" d="${d}"/>` : "") +
+      `<rect x="${x1 - 2}" y="${y1 - 2}" width="4" height="4"/>` +
+      `<polygon points="${x2},${y2} ${x2 - 6},${y2 - 4} ${x2 - 6},${y2 + 4}"/></g>`;
   }
+  svg.innerHTML = out;
 }
 
 // -- activity -------------------------------------------------------------- //

@@ -20,6 +20,20 @@ on Omarchy.
 - **The theme follows live**: an open page repaints within seconds of
   `omarchy theme set`, not only when the window regains focus.
 
+### Timeline: fixed, and rebuilt as a flight-deck display
+
+- **Fixed: dependency arrows ran backwards.** They were drawn from the
+  dependent task's end to its dependency's start, so they slashed diagonally
+  through the bars. They now leave the dependency's end and enter the
+  dependent's start, routed as right-angle circuit traces; a task that starts
+  before its dependency is due gets a dashed warning trace that doubles back.
+- A readout strip (span, T-minus to target, tracks, critical path, conflicts),
+  a scanline field with bracketed corners, full-height grid, milestone gates,
+  a labelled NOW beam, numbered rows with readable labels, bars built of cells
+  with their duration beside them.
+- The critical path is lit: it glows and a pulse runs along its traces. That
+  is the one idle animation in the app; it stops under prefers-reduced-motion.
+
 ### ASCII
 
 Block characters carry the small things, in the web UI and the CLI alike:
