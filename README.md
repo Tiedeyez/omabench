@@ -37,6 +37,12 @@ ln -s ~/.config/omarchy/plugins/tiedeyez.omabench/bin/omabench ~/.local/bin/omab
 
 To keep the web app running across reboots, `omabench service install`.
 
+**Connect your coding agents (optional, one time):** `omabench skill install`.
+Installing the plugin does not do this for you. It writes a skill that tells
+Claude Code, and any agent that reads `~/.agents/skills`, how to file questions
+in your inbox and collect your answers. See
+[the asks inbox](#the-asks-inbox-decisions-your-agents-need-from-you).
+
 **Remove it:**
 
 ```sh
