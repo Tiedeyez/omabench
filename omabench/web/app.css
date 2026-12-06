@@ -11,7 +11,8 @@
  * the background. That is what makes a strict-monochrome theme like `entropy`
  * read correctly instead of looking like a blue app wearing grey paint.
  *
- * Motion follows Omatree/Omalibrary: nothing animates on idle — every effect
+ * Motion: nothing animates on idle (the one exception is the timeline's
+ * critical-path pulse, see the end of this file) — every other effect
  * is a response to an interaction. State changes are ~140ms ease-out-cubic;
  * a committed action gets the plugins' signature pop (overshoot, ease-out-back).
  */
