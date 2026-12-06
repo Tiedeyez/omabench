@@ -54,6 +54,12 @@ active theme, so the interface matches the rest of your desktop:
 - `~/.local/state/omarchy/current/theme/shell.toml`
 - `~/.local/state/omarchy/current/theme/hyprland.lua`
 - `~/.local/state/omarchy/current/theme.name`
+- `$OMARCHY_PATH/icon.txt` and `$OMARCHY_PATH/logo.txt` (default
+  `/usr/share/omarchy/`): Omarchy's block-character icon and wordmark, drawn as
+  the brand mark, the favicon and the page footer. At most 16 KiB of each is read.
+
+The open page re-reads the theme every three seconds while it is visible, so a
+theme change repaints it.
 
 Read-only, colours and sizes only. If those files are absent, Omabench uses its
 own palette and nothing changes. It does not read your documents, your other

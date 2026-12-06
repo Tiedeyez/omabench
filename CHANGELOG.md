@@ -2,9 +2,9 @@
 
 Every release here is a real `git log` you can read yourself.
 
-## 0.3.0 — unreleased
+## 0.3.0 — 2026-12-05
 
-The version in the tree is 0.3.0; it has not been tagged.
+The first public release.
 
 ### The look: Omarchy's pixel grain
 
