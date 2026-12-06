@@ -20,6 +20,19 @@ on Omarchy.
 - **The theme follows live**: an open page repaints within seconds of
   `omarchy theme set`, not only when the window regains focus.
 
+### ASCII
+
+Block characters carry the small things, in the web UI and the CLI alike:
+
+- **Meters** (`████░░░░`) on every project card, on the dashboard's done and
+  traced tiles, and in `omabench project dashboard` and `omabench overview`.
+- **A density glyph on every status** (`█` done, `▓` moving, `▒` stuck, `░`
+  not begun), the same ramp the dithers use; decoration only, the word stays.
+- **Box-drawing rules** run out from every heading; the breadcrumb, the active
+  tab and empty states get block markers; inbox options show their key (`[1]`).
+- **Omarchy's block wordmark** (`logo.txt`, read at run time) in the footer,
+  and the brand mark is half as big again.
+
 ### Keyboard first
 
 - **The menu** (`:` or `Ctrl-K`, which works even while typing): fuzzy-jump to

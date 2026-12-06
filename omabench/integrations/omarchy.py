@@ -97,7 +97,21 @@ def icon() -> dict:
     rows = [r.rstrip() for r in text.splitlines()][:80]
     while rows and not rows[-1]:
         rows.pop()
-    return {"available": bool(rows), "rows": [r[:200] for r in rows]}
+    out = {"available": bool(rows), "rows": [r[:200] for r in rows]}
+    # The block-character OMARCHY wordmark (logo.txt), for the page footer.
+    try:
+        g = base / "logo.txt"
+        if g.stat().st_size <= 16384:
+            logo = [r.rstrip()[:200] for r in g.read_text(encoding="utf-8").splitlines()][:40]
+            while logo and not logo[-1]:
+                logo.pop()
+            while logo and not logo[0]:
+                logo.pop(0)
+            if logo:
+                out["logo"] = logo
+    except (OSError, UnicodeDecodeError):
+        pass
+    return out
 
 
 def available() -> bool:

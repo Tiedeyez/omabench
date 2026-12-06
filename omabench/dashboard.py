@@ -401,14 +401,22 @@ def _words(s: str) -> str:
     return str(s).replace("_", " ")
 
 
+def meter(percent: float, cells: int = 20) -> str:
+    """A proportion as a row of blocks: full for done, light for the rest."""
+    n = max(0, min(cells, round(cells * (percent or 0) / 100)))
+    return "\u2588" * n + "\u2591" * (cells - n)
+
+
 def render_text(d: dict) -> str:
     p = d["project"]
-    out = [f"{p['name']} — dashboard as of {d['today']}", ""]
+    title = f"{p['name']} — dashboard as of {d['today']}"
+    out = [title, "\u2550" * len(title), ""]
 
     head = d["progress"]["headline"]
     if head["basis"]:
         out.append(f"Progress      {head['percent']}% done "
                    f"({head['done']} of {head['total']} {head['basis']})")
+        out.append(f"              {meter(head['percent'], 30)}")
     else:
         out.append("Progress      nothing tracked yet")
     for basis in ("tasks", "requirements", "stories"):
@@ -416,7 +424,7 @@ def render_text(d: dict) -> str:
         if f["total"]:
             parts = " · ".join(f"{_words(e['status'] or 'no status')} {e['count']}"
                                for e in f["by_status"] if e["count"])
-            out.append(f"  {basis:<13} {parts}")
+            out.append(f"  {basis:<13} {meter(f['percent_done'], 10)} {parts}")
     out.append("")
 
     ms = d["milestones"]
@@ -449,6 +457,7 @@ def render_text(d: dict) -> str:
         b = c["breakdown"]
         out.append(f"Coverage      {c['covered']} of {c['total']} requirements traced · "
                    f"must-haves {c['must_covered']} of {c['must_total']}")
+        out.append(f"              {meter(100 * c['covered'] / c['total'], 30)}")
         out.append(f"  story and test {b['traced']} · test only {b['tests_only']} · "
                    f"story only {b['stories_only']} · neither {b['untraced']}")
     if t["total"] or c["total"]:
@@ -481,10 +490,12 @@ def render_text(d: dict) -> str:
     if d["workload"]:
         out.append("Workload")
         width = max(len(w["assignee"] or "unassigned") for w in d["workload"])
+        most = max(w["open_tasks"] for w in d["workload"])
         for w in d["workload"]:
             tk = w["tasks"]
             parts = [f"{tk[s]} {s}" for s in ("todo", "doing", "blocked", "other") if tk[s]]
             line = (f"  {(w['assignee'] or 'unassigned'):<{width}}  "
+                    f"{chr(0x2588) * min(w['open_tasks'], 20):<{min(most, 20)}}  "
                     f"{w['open_tasks']} open" + (f" ({', '.join(parts)})" if parts else ""))
             if w["overdue_tasks"]:
                 line += f" · {w['overdue_tasks']} overdue"
@@ -501,15 +512,16 @@ def render_overview_text(o: dict) -> str:
     if not rows:
         return "(no projects)\n"
     width = max(len(r["key"]) for r in rows)
-    out = [f"All projects as of {o['today']}", ""]
+    out = [f"All projects as of {o['today']}", "\u2550" * len(f"All projects as of {o['today']}"), ""]
     for r in rows:
         head = r["progress"]
-        prog = (f"{head['percent']:>3}% {head['done']}/{head['total']} {head['basis']}"
-                if head["basis"] else "  — nothing tracked")
+        prog = (f"{meter(head['percent'], 12)} {head['percent']:>3}% "
+                f"{head['done']}/{head['total']} {head['basis']}"
+                if head["basis"] else f"{meter(0, 12)}   — nothing tracked")
         nxt = r["next_milestone"]
         nxt_s = (f"next: {nxt['name']} {nxt['due_date']} ({_when(nxt['days'])})"
                  if nxt else "next: —")
-        out.append(f"{r['key']:<{width}}  {_words(r['status']):<9}  {prog:<28}  "
+        out.append(f"{r['key']:<{width}}  {_words(r['status']):<9}  {prog:<41}  "
                    f"{r['overdue']} overdue · {r['risks_open']} risks · "
                    f"{r['issues_open']} issues  {nxt_s}")
     return "\n".join(out) + "\n"

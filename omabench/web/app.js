@@ -257,6 +257,26 @@ const TASK_STATUS = ["todo", "doing", "blocked", "done"];
 
 const pill = (v) => `<span class="pill">${esc(titleize(v))}</span>`;
 
+// -- ASCII ---------------------------------------------------------------- //
+// Omarchy's graphics are block characters, so the small things are too: a
+// status wears a density glyph (the same ramp the dashboard's dithers use:
+// full = done, dense = moving, medium = stuck, light = not begun), and a
+// proportion is a row of blocks. The glyphs are decoration: the word is always
+// beside them, and they are hidden from screen readers.
+const ST_GLYPH = {
+  "\u2588": ["done", "passed", "verified", "delivered", "hit", "closed", "decided", "accepted"],
+  "\u2593": ["doing", "in_progress", "active", "review", "mitigating", "approved", "ready"],
+  "\u2592": ["blocked", "failed", "missed", "at_risk", "on_hold", "open"],
+  "\u2591": ["todo", "backlog", "proposed", "draft", "planned", "discovery"],
+  "\u00b7": ["rejected", "deferred", "dropped", "wont"],
+};
+const stGlyph = (v) => { for (const g in ST_GLYPH) if (ST_GLYPH[g].includes(v)) return g; return "\u2591"; };
+const st = (v, tone) => `<span class="st${tone ? " st-" + tone : ""}"><span class="st-g" aria-hidden="true">${stGlyph(v)}</span>${esc(titleize(v || "no status"))}</span>`;
+const asciiMeter = (pct, cells = 20) => {
+  const n = Math.max(0, Math.min(cells, Math.round(cells * (pct || 0) / 100)));
+  return `<span class="meter" aria-hidden="true"><span class="on">${"\u2588".repeat(n)}</span>${"\u2591".repeat(cells - n)}</span>`;
+};
+
 // -- module declarations -------------------------------------------------- //
 // endpoint : REST collection
 // columns  : what the table shows
@@ -272,7 +292,7 @@ const MODULES = {
       { k: "code", label: "ID", cls: "mono" },
       { k: "priority", label: "Priority", render: r => pill(r.priority), edit: MOSCOW },
       { k: "kind", label: "Type" },
-      { k: "status", label: "Status", render: r => titleize(r.status), edit: REQ_STATUS },
+      { k: "status", label: "Status", render: r => st(r.status), edit: REQ_STATUS },
       { k: "title", label: "Requirement" },
       { k: "source_id", label: "Raised by", cls: "muted", render: (r, c) => (c.stakeholders.find(s => s.id === r.source_id) || {}).name || "—" },
     ],
@@ -298,7 +318,7 @@ const MODULES = {
       { k: "epic", label: "Epic", cls: "muted" },
       { k: "i_want", label: "Story", render: r => r.as_a ? `As ${esc(r.as_a)}, I want ${esc(r.i_want)}` : esc(r.i_want || "—") },
       { k: "points", label: "Pts", render: r => r.points ?? "—" },
-      { k: "status", label: "Status", render: r => titleize(r.status), edit: STORY_STATUS },
+      { k: "status", label: "Status", render: r => st(r.status), edit: STORY_STATUS },
     ],
     fields: (r) => [
       { name: "as_a", label: "As a…", value: r.as_a || "", placeholder: "returning customer" },
@@ -317,7 +337,7 @@ const MODULES = {
     columns: [
       { k: "code", label: "ID", cls: "mono" },
       { k: "title", label: "Test case" },
-      { k: "status", label: "Status", render: r => titleize(r.status), edit: TEST_STATUS },
+      { k: "status", label: "Status", render: r => st(r.status), edit: TEST_STATUS },
       { k: "last_run", label: "Last run", cls: "muted", render: r => r.last_run || "—" },
     ],
     fields: (r) => [
@@ -337,7 +357,7 @@ const MODULES = {
       { k: "kind", label: "Kind", render: r => pill(r.kind) },
       { k: "summary", label: "Item" },
       { k: "impact", label: "Impact", render: r => r.impact ? titleize(r.impact) : "—", edit: ["", ...LEVELS] },
-      { k: "status", label: "Status", render: r => titleize(r.status), edit: RAID_STATUS },
+      { k: "status", label: "Status", render: r => st(r.status), edit: RAID_STATUS },
       { k: "owner", label: "Owner", cls: "muted", render: r => r.owner || "—" },
     ],
     fields: (r) => [
@@ -399,7 +419,7 @@ const MODULES = {
       { k: "name", label: "Milestone" },
       { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
       { k: "status", label: "Status", render: r => r.status === "at_risk"
-          ? `<span style="color:var(--warn)">at risk</span>` : titleize(r.status), edit: MS_STATUS },
+          ? st("at_risk", "warn") : st(r.status), edit: MS_STATUS },
     ],
     fields: (r) => [
       { name: "name", label: "Milestone", value: r.name || "" },
@@ -419,7 +439,7 @@ const MODULES = {
         render: (r, c) => (c.milestones.find(m => m.id === r.milestone_id) || {}).name || "—" },
       { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
       { k: "status", label: "Status", render: r => r.status === "blocked"
-          ? `<span style="color:var(--warn)">blocked</span>` : titleize(r.status), edit: TASK_STATUS },
+          ? st("blocked", "warn") : st(r.status), edit: TASK_STATUS },
     ],
     fields: (r, c) => {
       const deps = (c.links || []).filter(l => l.from_type === "task" && l.from_id === r.id
@@ -450,7 +470,7 @@ const MODULES = {
       { k: "description", label: "Action" },
       { k: "owner", label: "Owner", render: r => r.owner || "unassigned" },
       { k: "due_date", label: "Due", cls: "mono", render: r => r.due_date || "—" },
-      { k: "status", label: "Status", render: r => titleize(r.status), edit: ACTION_STATUS },
+      { k: "status", label: "Status", render: r => st(r.status), edit: ACTION_STATUS },
     ],
     fields: (r) => [
       { name: "description", label: "Action", value: r.description || "" },
@@ -528,9 +548,15 @@ async function viewProjects() {
   const shown = space ? list.filter(p => p.space === space) : list;
   if (!shown.length) { app.append(h(`<div class="empty">No projects here yet.</div>`)); return; }
   const cards = h(`<div class="cards"></div>`);
+  let prog = {};
+  try { for (const r of (await api("GET", "/api/overview")).projects) prog[r.id] = r; } catch {}
   for (const p of shown) {
+    const g = prog[p.id]?.progress;
+    const meter = g && g.basis
+      ? `<div class="card-meter">${asciiMeter(g.percent, 16)} <strong>${g.percent}%</strong> <span class="muted">${g.done}/${g.total} ${esc(g.basis)}</span></div>`
+      : `<div class="card-meter">${asciiMeter(0, 16)} <span class="muted">nothing tracked</span></div>`;
     const badge = p.space && p.space !== "personal" ? `<span class="pill" style="border-color:var(--accent)">${esc(p.space)}</span>` : "";
-    const c = h(`<div class="card"><h3>${esc(p.name)}</h3><div class="sub">${esc(p.summary || "—")}</div><div class="row" style="margin-top:var(--xl)"><span class="pill ${esc(p.status)}">${esc(p.status)}</span>${badge}<span class="mono">${esc(p.key)}</span></div></div>`);
+    const c = h(`<div class="card"><h3>${esc(p.name)}</h3><div class="sub">${esc(p.summary || "—")}</div>${meter}<div class="row" style="margin-top:var(--xl)"><span class="pill ${esc(p.status)}"><span aria-hidden="true">${stGlyph(p.status)} </span>${esc(p.status)}</span>${badge}<span class="mono">${esc(p.key)}</span></div></div>`);
     c.onclick = () => { location.hash = `#/p/${p.id}`; };
     cards.append(c);
   }
@@ -558,7 +584,7 @@ async function viewProject(id, tab, arg) {
   const p = s.project, c = s.counts;
   app.innerHTML = "";
   app.append(h(`<div class="crumbs"><a href="#/">Projects</a> / ${esc(p.name)}</div>`));
-  app.append(h(`<div class="row between"><h1>${esc(p.name)} <span class="pill ${esc(p.status)}">${esc(p.status)}</span></h1><div class="row"><button id="export">Export</button><button id="edit">Edit charter</button></div></div>`));
+  app.append(h(`<div class="row between"><h1>${esc(p.name)} <span class="pill ${esc(p.status)}"><span aria-hidden="true">${stGlyph(p.status)} </span>${esc(p.status)}</span></h1><div class="row"><button id="export">Export</button><button id="edit">Edit charter</button></div></div>`));
   if (p.summary) app.append(h(`<div class="muted">${esc(p.summary)}</div>`));
 
   const tabs = h(`<div class="tabs">${TABS.map(t => `<button data-t="${t}" class="${t === tab ? "on" : ""}">${TAB_LABEL[t] || titleize(t)}</button>`).join("")}</div>`);
@@ -779,7 +805,7 @@ async function renderDashboard(panel, id, counts) {
   const oldest = due.overdue.length ? -due.overdue[0].days : 0;
   const high = (raid.risks.by_impact.find(e => e.impact === "high") || {}).count || 0;
   const tiles = [
-    { n: head.basis ? `${head.percent}%` : "—", k: "done",
+    { n: head.basis ? `${head.percent}%` : "—", pct: head.basis ? head.percent : null, k: "done",
       s: head.basis ? `${head.done} of ${head.total} ${head.basis}` : "nothing tracked yet",
       href: dxHref(id, TAB_OF[head.basis] || "plan") },
     { n: ms.total ? `${ms.counts.hit}/${ms.total}` : "—", k: "milestones hit",
@@ -793,14 +819,14 @@ async function renderDashboard(panel, id, counts) {
       href: dxHref(id, "raid", { "raid.kind": "risk", "raid.status": live(raid.risks) }) },
     { n: raid.issues.open, k: "open issues", s: raid.issues.open ? "not yet closed" : "none open",
       href: dxHref(id, "raid", { "raid.kind": "issue", "raid.status": live(raid.issues) }) },
-    { n: cov.total ? `${cov.covered}/${cov.total}` : "—", k: "requirements traced",
+    { n: cov.total ? `${cov.covered}/${cov.total}` : "—", pct: cov.total ? 100 * cov.covered / cov.total : null, k: "requirements traced",
       s: cov.total ? dxPlural(cov.gaps, "gap") : "none logged", href: dxHref(id, "trace") },
     { n: raid.decisions_pending.length, k: "decisions waiting",
       s: raid.decisions_pending.length ? "not yet decided" : "none waiting", jump: "dx-decisions" },
   ];
   const tileRow = h(`<div class="stats dx-tiles">${tiles.map(t =>
     `<a class="stat dx-tile" href="${esc(t.href || dxHref(id, "dashboard"))}"${t.jump ? ` data-jump="${t.jump}"` : ""}>` +
-    `<div class="n">${esc(t.n)}</div><div class="k">${esc(t.k)}</div><div class="s">${esc(t.s)}</div></a>`).join("")}</div>`);
+    `<div class="n">${esc(t.n)}</div>${t.pct == null ? "" : asciiMeter(t.pct, 12)}<div class="k">${esc(t.k)}</div><div class="s">${esc(t.s)}</div></a>`).join("")}</div>`);
   // a tile whose list is further down this page scrolls to it — an in-page
   // anchor would be read by the router as a route
   tileRow.querySelectorAll("[data-jump]").forEach(a => a.onclick = (e) => {
@@ -1126,7 +1152,7 @@ async function viewInbox() {
       <div class="ask-meta"><a href="#/p/${r.project_id}/raid">${esc(r.project_name)}</a> · ${esc(r.code)} · waiting ${esc(ageWords(r.created_at))}${r.asked_by ? ` · asked by <strong>${esc(r.asked_by)}</strong>` : ""}${r.due_date ? (r.due_date < new Date().toISOString().slice(0, 10) ? ` · <span class="ask-late">overdue, needed by ${esc(r.due_date)}</span>` : ` · needed by ${esc(r.due_date)}`) : ""}</div>
       <h2 class="ask-q">${esc(r.summary)}</h2>
       ${r.detail ? `<p class="ask-why">${esc(r.detail)}</p>` : ""}
-      <div class="row ask-opts">${r.options.map((o, i) => `<button type="button" data-o="${i}"${i === 0 ? ' class="primary"' : ""}>${esc(o)}</button>`).join("")}</div>
+      <div class="row ask-opts">${r.options.map((o, i) => `<button type="button" data-o="${i}"${i === 0 ? ' class="primary"' : ""}><span class="optk" aria-hidden="true">${i < 9 ? `[${i + 1}] ` : ""}</span>${esc(o)}</button>`).join("")}</div>
       <form class="ask-free row"><input name="r" placeholder="${r.options.length ? "Or answer in your own words" : "Your answer"}" aria-label="Answer to ${esc(r.code)}"><button type="submit">Answer</button><button type="button" class="ghost ask-drop">Drop</button></form>
     </section>`);
     const send = async (response, status = "decided") => {
@@ -1687,13 +1713,15 @@ setInterval(() => { if (!document.hidden) applyTheme(); }, 3000);
 
 // Omarchy's own block icon (icon.txt, read from the installed system), drawn
 // one pixel per block in the accent colour: the brand mark and the favicon.
-let markRows = null;
+let markRows = null, markLogo = [];
 async function drawMark() {
   if (markRows === null) {
-    try { const b = await api("GET", "/api/brand"); markRows = b.available ? b.rows : []; }
+    try { const b = await api("GET", "/api/brand"); markRows = b.available ? b.rows : []; markLogo = b.logo || []; }
     catch { markRows = []; }
   }
   const c = $("#mark");
+  const wm = $("#wordmark");
+  if (wm && !wm.textContent && markLogo.length) { wm.textContent = markLogo.join("\n"); wm.hidden = false; }
   if (!c || !markRows.length) return;
   // A block character is half as wide as it is tall, so two columns make one
   // square pixel.
@@ -1867,6 +1895,6 @@ addEventListener("focus", applyTheme);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) applyTheme(); });
 (async () => {
   await applyTheme();
-  try { const meta = await api("GET", "/api/meta"); $("#ver").textContent = "v" + meta.version; } catch {}
+  try { const meta = await api("GET", "/api/meta"); $("#ver").textContent = "v" + meta.version; $("#foot-ver").textContent = `omabench v${meta.version}`; } catch {}
   route();
 })();
