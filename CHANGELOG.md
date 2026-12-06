@@ -6,6 +6,29 @@ Every release here is a real `git log` you can read yourself.
 
 The version in the tree is 0.3.0; it has not been tagged.
 
+### The look: Omarchy's pixel grain
+
+Omabench is now a personal project management suite that looks like it belongs
+on Omarchy.
+
+- **Pixel chrome.** Cards, controls, sheets and toasts get pixel frames (the
+  corner pixel knocked out); progress bars fill as cells; the diagonal hatching
+  is replaced by ordered dithers on a 2px grid; milestones are stepped pixel
+  diamonds; the keyboard cursor is a solid block.
+- **Omarchy's icon as the brand mark and favicon**, read at run time from the
+  installed `icon.txt` and drawn in the accent colour (not shipped in this repo).
+- **The theme follows live**: an open page repaints within seconds of
+  `omarchy theme set`, not only when the window regains focus.
+
+### Keyboard first
+
+- **The menu** (`:` or `Ctrl-K`, which works even while typing): fuzzy-jump to
+  any project, any project's tab, the inbox or the overview, or run "new item
+  here". Walker's shape; arrows, `Ctrl-J`/`Ctrl-K` or `Tab` to move.
+- **Go-keys:** `i` inbox, `o` overview, `p` projects.
+- **The inbox by keys:** `1`–`9` answers with that option, `a` types an answer,
+  `x` drops it.
+
 ### The asks inbox
 
 Coding agents ask for decisions in their chat, and the question dies with the

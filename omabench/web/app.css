@@ -648,3 +648,99 @@ select.inline {
 .ask-free input { flex: 1 1 240px; min-width: 0; }
 .ask-done-h { margin-top: var(--huge); }
 .ask-late { color: var(--warn); }
+
+/* ========================================================================== *
+ * The pixel layer.
+ *
+ * Omarchy's own graphic language is pixel blocks: the OMARCHY wordmark, the
+ * block-character logo and icon. Omabench draws its chrome in that grain so it
+ * sits beside them. One unit, --px, is the "pixel"; every shape below is made
+ * of whole units and nothing is rotated or anti-aliased:
+ *
+ *   - frames: a --px border with the corner pixel knocked out (clip-path), the
+ *     classic pixel-art rounded box, on every card, control, sheet and toast;
+ *   - bars: cut into cells, so progress reads as blocks filling up;
+ *   - fills: ordered dithers on the pixel grid instead of diagonal hatching,
+ *     which is what keeps the states apart in a monochrome theme;
+ *   - markers: stepped pixel diamonds; the keyboard cursor is a solid block.
+ *
+ * Colours still come only from the live theme. Set --px to 1px for a finer grain.
+ * ========================================================================== */
+:root { --px: 2px; --cell: 6px; }
+
+.pxf, button, .btn, input, select, textarea, .card, .ask, .modal, .toast,
+.dx-card, .dash .dx-tile, .stat, .errpage .err, kbd, .badge, .status-pill, #pal .pal-box {
+  border-radius: 0 !important;
+  clip-path: polygon(
+    var(--px) 0, calc(100% - var(--px)) 0, calc(100% - var(--px)) var(--px),
+    100% var(--px), 100% calc(100% - var(--px)), calc(100% - var(--px)) calc(100% - var(--px)),
+    calc(100% - var(--px)) 100%, var(--px) 100%, var(--px) calc(100% - var(--px)),
+    0 calc(100% - var(--px)), 0 var(--px), var(--px) var(--px));
+}
+button, .btn, input, select, textarea, .card, .ask, .modal, .toast, .dx-card,
+.dash .dx-tile, kbd { border-width: var(--px); }
+/* checkboxes and radios are drawn by the browser; leave them square and whole */
+input[type=checkbox], input[type=radio] { clip-path: none; border-width: 1px; }
+
+/* the keyboard cursor: a solid pixel block at the left edge, not a glow */
+table.list tbody tr.kb td:first-child { box-shadow: inset calc(var(--px) * 2) 0 0 var(--accent); }
+.card.kb, .ask.kb, .dash .dx-tile.kb {
+  box-shadow: inset calc(var(--px) * 2) 0 0 var(--accent);
+}
+.tabs button { clip-path: none; border-width: 0 0 var(--px); }
+.tabs button.on { border-bottom-color: var(--accent); }
+
+/* bars: one row of cells; each part keeps its dither so states stay apart */
+.dx-bar {
+  gap: 0; height: calc(var(--cell) * 2 + var(--px));
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 var(--cell), transparent var(--cell) calc(var(--cell) + var(--px)));
+          mask-image: repeating-linear-gradient(90deg, #000 0 var(--cell), transparent var(--cell) calc(var(--cell) + var(--px)));
+}
+.dx-seg { border: 0; background: rgba(var(--text-rgb), 0.1); }
+.dx-segwrap:hover .dx-seg { outline: 0; background: rgba(var(--text-rgb), 0.22); }
+.dx-bar-empty { border: 0; background: rgba(var(--text-rgb), 0.08); }
+.dx-sw { border-width: var(--px); }
+.dx-sw svg, .dx-seg svg { shape-rendering: crispEdges; image-rendering: pixelated; }
+
+/* markers: a stepped diamond of whole pixels (5 rows: 1-3-5-3-1 cells) */
+.dx-mark { transform: translate(-50%, -50%); }
+.dx-mark .dx-sw, .tl-ms {
+  width: 10px; height: 10px; transform: none; border: 0;
+  background: var(--tone, var(--accent));
+  clip-path: polygon(40% 0, 60% 0, 60% 20%, 80% 20%, 80% 40%, 100% 40%, 100% 60%, 80% 60%,
+    80% 80%, 60% 80%, 60% 100%, 40% 100%, 40% 80%, 20% 80%, 20% 60%, 0 60%, 0 40%, 20% 40%,
+    20% 20%, 40% 20%);
+}
+.dx-mark .dx-sw svg { display: none; }       /* a marker is one solid shape; its row names the state */
+.dx-mark .dx-sw, .tl-ms { width: 12px; height: 12px; }
+.tl-ms { top: 7px; margin-left: -6px; background: var(--accent); }
+.tl-ms.hit { background: var(--ok); }
+.tl-ms.risk { background: var(--warn); }
+.tl-pt { width: 6px; height: 6px; margin-left: -3px; }
+
+/* the brand: Omarchy's own block icon, drawn crisp in the accent colour */
+.brand { display: inline-flex; align-items: center; gap: var(--lg); }
+.brand canvas { height: 20px; width: auto; image-rendering: pixelated; display: block; }
+.brand canvas[hidden] { display: none; }
+
+/* loading: three blocks, filled one after another while a view is fetched */
+.loading::after { content: "\2588\2591\2591"; margin-left: var(--md); letter-spacing: 0.1em;
+  animation: px-load 0.9s steps(1) infinite; }
+@keyframes px-load { 33% { content: "\2588\2588\2591"; } 66% { content: "\2588\2588\2588"; } }
+@media (prefers-reduced-motion: reduce) { .loading::after { animation: none; } }
+
+/* -- the command menu (`:` or Ctrl-K), Walker's shape: a box near the top -- */
+#pal { position: fixed; inset: 0; z-index: 60; background: rgba(var(--bg-rgb), var(--scrim));
+  display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+#pal .pal-box { width: min(640px, calc(100vw - 24px)); background: var(--surface);
+  border: var(--px) solid var(--accent); padding: var(--lg); }
+#pal input { width: 100%; font-size: 1.083rem; }
+#pal ul { list-style: none; margin: var(--md) 0 0; padding: 0; max-height: 52vh; overflow-y: auto; }
+#pal li { display: flex; justify-content: space-between; gap: var(--xxl); padding: var(--sm) var(--lg);
+  cursor: pointer; white-space: nowrap; }
+#pal li .pal-k { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+#pal li.on { background: var(--fill-on); box-shadow: inset calc(var(--px) * 2) 0 0 var(--accent); }
+#pal li mark { background: none; color: var(--accent); font-weight: 700; }
+#pal .pal-empty { color: var(--muted); padding: var(--sm) var(--lg); }
+.kbhint { color: var(--muted); }
+.kbhint kbd { color: var(--text); border-color: var(--line); padding: 0 var(--md); }

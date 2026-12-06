@@ -94,6 +94,21 @@ def asks_round_trip():
     assert s == 404, e
 
 
+def brand_icon():
+    conn, _ = fresh()
+    s, b = call(conn, "GET", "/api/brand")
+    assert s == 200 and "available" in b
+    with tempfile.TemporaryDirectory() as d:
+        pathlib.Path(d, "icon.txt").write_text("\u2588\u2588  \n\u2588\u2588\u2588\u2588\n\n")
+        with mock.patch.dict(os.environ, {"OMARCHY_PATH": d}):
+            s, b = call(conn, "GET", "/api/brand")
+        assert b == {"available": True, "rows": ["\u2588\u2588", "\u2588\u2588\u2588\u2588"]}, b
+        pathlib.Path(d, "icon.txt").write_text("x" * 20000)
+        with mock.patch.dict(os.environ, {"OMARCHY_PATH": d}):
+            s, b = call(conn, "GET", "/api/brand")
+        assert b == {"available": False}, "oversized icon refused"
+
+
 def import_ignores_unknown_columns():
     conn, _ = fresh()
     p = project(conn, "Source")
@@ -231,7 +246,7 @@ def demo_is_dated_from_today():
 
 
 if __name__ == "__main__":
-    for fn in (demo_is_dated_from_today, asks_round_trip, import_ignores_unknown_columns, server_guards,
+    for fn in (demo_is_dated_from_today, brand_icon, asks_round_trip, import_ignores_unknown_columns, server_guards,
                cli_round_trip, skill_install):
         fn()
         print(f"ok  {fn.__name__}")

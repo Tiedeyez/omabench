@@ -178,7 +178,9 @@ const HELP = [
   ["Enter · Space", "open the row"], ["n", "new item here"],
   ["l / → · Tab", "next tab"], ["h / ← · Shift-Tab", "previous tab"],
   ["1 – 9", "jump to a tab"], ["/", "search this list"],
-  ["i", "the inbox: decisions waiting on you"],
+  [": · Ctrl-K", "the menu: go anywhere, do anything"],
+  ["i · o · p", "inbox · overview · projects"],
+  ["1 – 9 (inbox)", "answer with that option"], ["a · x (inbox)", "type an answer · drop it"],
   ["Escape", "clear search · close · back to projects"], ["?", "this help"],
 ];
 function toggleHelp() {
@@ -192,7 +194,16 @@ function toggleHelp() {
   document.body.append(box);
 }
 
+// Ctrl-K opens the menu from anywhere, even mid-typing in a field that keeps
+// its keys to itself, so it listens in the capture phase, before they do.
 addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K") && !$("#pal")) {
+    e.preventDefault(); e.stopPropagation(); openPalette();
+  }
+}, true);
+
+addEventListener("keydown", (e) => {
+  if ($("#pal")) return;                     // the menu handles its own keys
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
   if (e.key === "Escape") {
     if ($("#kbhelp")) return $("#kbhelp").remove();
@@ -214,7 +225,11 @@ addEventListener("keydown", (e) => {
     if (kb.activate && kb.items[kb.i]) { e.preventDefault(); kb.activate(kb.i, kb.items[kb.i]); }
     return;
   }
+  if (kb.onKey && kb.onKey(k, e)) { e.preventDefault(); return; }
+  if (k === ":") { e.preventDefault(); return openPalette(); }
   if (k === "i") { e.preventDefault(); location.hash = "#/inbox"; return; }
+  if (k === "o") { e.preventDefault(); location.hash = "#/overview"; return; }
+  if (k === "p") { e.preventDefault(); location.hash = "#/"; return; }
   if (k === "n" && kb.onNew) { e.preventDefault(); return kb.onNew(); }
   if (k === "/" && kb.onSearch) { e.preventDefault(); return kb.onSearch(); }
   if (kb.onTab && (k === "l" || k === "ArrowRight" || (k === "Tab" && !e.shiftKey))) {
@@ -636,13 +651,16 @@ const DX_TONES = {
   aside:   "solid",      // set aside · low impact
   other:   "lines",      // a status this version does not know
 };
+// Ordered dithers on a 2px pixel grid: no rotation, no curves, so they stay
+// crisp at any zoom and read as pixel art. Density tells the states apart even
+// when a monochrome theme gives every state the same ink.
 const DX_DEFS = `<svg class="dx-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>
-  <pattern id="dx-pat-active" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="dx-ink-active" width="3" height="6"/></pattern>
-  <pattern id="dx-pat-warn" width="6" height="6" patternUnits="userSpaceOnUse"><circle class="dx-ink-warn" cx="3" cy="3" r="1.7"/></pattern>
-  <pattern id="dx-pat-soon" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect class="dx-ink-soon" width="3" height="6"/></pattern>
-  <pattern id="dx-pat-late" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect class="dx-ink-late" width="3" height="6"/></pattern>
-  <pattern id="dx-pat-blocked" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="dx-ink-blocked" width="1.8" height="6"/><rect class="dx-ink-blocked" width="6" height="1.8"/></pattern>
-  <pattern id="dx-pat-other" width="6" height="5" patternUnits="userSpaceOnUse"><rect class="dx-ink-other" width="6" height="2"/></pattern>
+  <pattern id="dx-pat-active" width="8" height="8" patternUnits="userSpaceOnUse" shape-rendering="crispEdges"><g class="dx-ink-active"><rect x="0" y="6" width="2" height="2"/><rect x="2" y="4" width="2" height="2"/><rect x="4" y="2" width="2" height="2"/><rect x="6" y="0" width="2" height="2"/></g></pattern>
+  <pattern id="dx-pat-warn" width="4" height="4" patternUnits="userSpaceOnUse" shape-rendering="crispEdges"><rect class="dx-ink-warn" width="2" height="2"/></pattern>
+  <pattern id="dx-pat-soon" width="8" height="8" patternUnits="userSpaceOnUse" shape-rendering="crispEdges"><g class="dx-ink-soon"><rect x="0" y="0" width="2" height="2"/><rect x="2" y="2" width="2" height="2"/><rect x="4" y="4" width="2" height="2"/><rect x="6" y="6" width="2" height="2"/></g></pattern>
+  <pattern id="dx-pat-late" width="4" height="4" patternUnits="userSpaceOnUse" shape-rendering="crispEdges"><g class="dx-ink-late"><rect width="2" height="2"/><rect x="2" y="2" width="2" height="2"/></g></pattern>
+  <pattern id="dx-pat-blocked" width="4" height="4" patternUnits="userSpaceOnUse" shape-rendering="crispEdges"><g class="dx-ink-blocked"><rect width="4" height="2"/><rect width="2" height="4"/></g></pattern>
+  <pattern id="dx-pat-other" width="2" height="6" patternUnits="userSpaceOnUse" shape-rendering="crispEdges"><rect class="dx-ink-other" width="2" height="2"/></pattern>
 </defs></svg>`;
 const dxFill = (tone) => {
   const kind = DX_TONES[tone] || "lines";
@@ -1131,6 +1149,14 @@ async function viewInbox() {
     const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); app.append(wrap);
   }
   setCursor([...list.children], (i, el) => { (el.querySelector("[data-o]") || el.querySelector("input")).focus(); });
+  kb.onKey = (k) => {
+    const el = kb.items[kb.i];
+    if (!el) return false;
+    if (/^[1-9]$/.test(k)) { const b = el.querySelector(`[data-o="${+k - 1}"]`); if (b) { b.click(); return true; } return false; }
+    if (k === "a") { el.querySelector("input").focus(); return true; }
+    if (k === "x") { el.querySelector(".ask-drop").click(); return true; }
+    return false;
+  };
 }
 
 // -- inline cell editing --------------------------------------------------- //
@@ -1652,6 +1678,131 @@ async function applyTheme() {
   if (t.mode) root.setAttribute("data-theme", t.mode);
   const tag = $(".tag");
   if (tag && t.name) tag.title = `Omarchy theme: ${t.name}`;
+  drawMark();
+}
+
+// Follow the theme live: `omarchy theme set` repaints an open page within a
+// few seconds, the way the bar and the terminal follow it. Only while visible.
+setInterval(() => { if (!document.hidden) applyTheme(); }, 3000);
+
+// Omarchy's own block icon (icon.txt, read from the installed system), drawn
+// one pixel per block in the accent colour: the brand mark and the favicon.
+let markRows = null;
+async function drawMark() {
+  if (markRows === null) {
+    try { const b = await api("GET", "/api/brand"); markRows = b.available ? b.rows : []; }
+    catch { markRows = []; }
+  }
+  const c = $("#mark");
+  if (!c || !markRows.length) return;
+  // A block character is half as wide as it is tall, so two columns make one
+  // square pixel.
+  const w = Math.ceil(Math.max(...markRows.map(r => r.length)) / 2), hgt = markRows.length;
+  c.width = w; c.height = hgt;
+  const g = c.getContext("2d");
+  g.clearRect(0, 0, w, hgt);
+  g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#fff";
+  markRows.forEach((row, y) => {
+    for (let x = 0; x < w; x++) if ((row[2 * x] || " ") !== " ") g.fillRect(x, y, 1, 1);
+  });
+  c.hidden = false;
+  let link = document.querySelector("link[rel=icon]");
+  if (!link) { link = document.createElement("link"); link.rel = "icon"; document.head.append(link); }
+  const fav = document.createElement("canvas"); fav.width = fav.height = 32;
+  const fg = fav.getContext("2d"); fg.imageSmoothingEnabled = false;
+  fg.drawImage(c, 0, Math.floor((32 - 32 * hgt / w) / 2), 32, Math.round(32 * hgt / w));
+  link.href = fav.toDataURL("image/png");
+}
+
+// -- the menu: one box that goes anywhere and does anything -------------- //
+// `:` (or Ctrl-K, even while typing) opens it. Type a few letters of where you
+// want to be — "north raid", "inbox", "new task" — and Enter. The shape is
+// Walker's (Omarchy's launcher): a box near the top, a filter, a list.
+async function paletteItems() {
+  const items = [
+    { label: "Projects", hint: "p", go: "#/" },
+    { label: "Inbox", hint: "i", go: "#/inbox" },
+    { label: "Overview: every project on one line", hint: "o", go: "#/overview" },
+  ];
+  if (kb.onNew) items.push({ label: "New item here", hint: "n", run: () => kb.onNew() });
+  items.push({ label: "Keyboard help", hint: "?", run: () => toggleHelp() });
+  try {
+    for (const p of await api("GET", "/api/projects")) {
+      items.push({ label: p.name, hint: p.key, go: `#/p/${p.id}` });
+      for (const t of TABS.slice(1)) items.push({ label: `${p.name} › ${tabTitle(t)}`, hint: p.key, go: `#/p/${p.id}/${t}` });
+    }
+  } catch {}
+  return items;
+}
+function tabTitle(t) { return ({ test_cases: "Tests", trace: "Traceability", raid: "RAID", action_items: "Actions" })[t] || titleize(t); }
+
+// subsequence match, scored: earlier, contiguous and word-start hits rank first
+function fuzzy(q, s) {
+  if (!q) return { score: 0, hits: [] };
+  const lq = q.toLowerCase(), ls = s.toLowerCase(), hits = [];
+  let score = 0, j = 0, last = -2, scattered = false;
+  for (const word of lq.split(/\s+/).filter(Boolean)) {
+    let found = false;
+    for (let i = j; i < ls.length; i++) {
+      if (ls.startsWith(word, i)) {
+        for (let n = 0; n < word.length; n++) hits.push(i + n);
+        score += (i === 0 || /[\s›·:-]/.test(ls[i - 1]) ? 10 : 3) - Math.min(i - last, 20) / 10;
+        last = i + word.length; j = last; found = true; break;
+      }
+    }
+    if (!found) {
+      scattered = true;
+      for (const ch of word) {                       // fall back to a scattered match
+        const i = ls.indexOf(ch, j);
+        if (i < 0) return null;
+        hits.push(i); score += i === last + 1 ? 2 : 0.5; last = i; j = i + 1;
+      }
+    }
+  }
+  return { score: score - s.length / 100, hits, scattered };
+}
+
+async function openPalette() {
+  if ($("#pal")) return;
+  const items = await paletteItems();
+  const box = h(`<div id="pal" role="dialog" aria-label="Menu"><div class="pal-box">
+    <input type="text" placeholder="Go to or do…" aria-label="Go to or do" autocomplete="off" spellcheck="false">
+    <ul role="listbox"></ul></div></div>`);
+  const input = box.querySelector("input"), ul = box.querySelector("ul");
+  let shown = [], sel = 0;
+  const close = () => { box.remove(); };
+  const pick = (it) => { close(); if (!it) return; if (it.go) location.hash = it.go; else it.run(); };
+  const mark = (s, hits) => { const set = new Set(hits); return [...s].map((c, i) => set.has(i) ? `<mark>${esc(c)}</mark>` : esc(c)).join(""); };
+  const render = () => {
+    const q = input.value.trim();
+    shown = items.map(it => ({ it, m: fuzzy(q, it.label + " " + it.hint) }))
+      .filter(x => x.m).sort((a, b) => b.m.score - a.m.score);
+    // when some items match every word as written, letters scattered across
+    // other items are noise: show those only if nothing matches properly
+    if (shown.some(x => !x.m.scattered)) shown = shown.filter(x => !x.m.scattered);
+    shown = shown.slice(0, 60);
+    sel = Math.min(sel, Math.max(0, shown.length - 1));
+    ul.innerHTML = shown.length ? "" : `<li class="pal-empty">Nothing matches.</li>`;
+    shown.forEach((x, n) => {
+      const li = h(`<li role="option"${n === sel ? ' class="on" aria-selected="true"' : ""}><span>${mark(x.it.label, x.m.hits.filter(i => i < x.it.label.length))}</span><span class="pal-k">${esc(x.it.hint)}</span></li>`);
+      li.onclick = () => pick(x.it);
+      ul.append(li);
+    });
+    ul.children[sel]?.scrollIntoView({ block: "nearest" });
+  };
+  input.oninput = () => { sel = 0; render(); };
+  input.onkeydown = (e) => {
+    e.stopPropagation();                     // nothing typed here reaches the page behind
+    const down = e.key === "ArrowDown" || (e.ctrlKey && (e.key === "j" || e.key === "n")) || (e.key === "Tab" && !e.shiftKey);
+    const up = e.key === "ArrowUp" || (e.ctrlKey && (e.key === "k" || e.key === "p")) || (e.key === "Tab" && e.shiftKey);
+    if (down || up) { e.preventDefault(); e.stopPropagation(); sel = (sel + (down ? 1 : -1) + shown.length) % Math.max(1, shown.length); render(); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(shown[sel]?.it); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  };
+  box.onclick = (e) => { if (e.target === box) close(); };
+  document.body.append(box);
+  render();
+  input.focus();
 }
 
 // Omatree's commit pop — tactile feedback on press, never an idle flourish.
@@ -1667,7 +1818,7 @@ document.addEventListener("pointerdown", (e) => {
 // -- router --------------------------------------------------------------- //
 function resetKb() {
   kb.items = []; kb.i = -1; kb.activate = null;
-  kb.onTab = null; kb.onTabIndex = null; kb.onNew = null; kb.onSearch = null;
+  kb.onTab = null; kb.onTabIndex = null; kb.onNew = null; kb.onSearch = null; kb.onKey = null;
 }
 
 // A link into a filtered list: `#/p/3/plan?tasks.status=blocked&tasks.q=Dana`.

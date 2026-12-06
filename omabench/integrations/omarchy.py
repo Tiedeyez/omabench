@@ -10,7 +10,8 @@ Three files there carry everything the UI needs:
     hyprland.lua   window rounding, which the chrome matches
 
 Reading them (rather than hardcoding a scheme) is the same rule the bar widgets
-and the Substrate's console follow: a theme change repaints this app too.
+follow: a theme change repaints this app too (the page re-reads it every few
+seconds while it is visible).
 
 Absent Omarchy, `tokens()` returns `{"available": False}` and the UI keeps its
 own built-in palette — the standalone product is unaffected. Stdlib only.
@@ -77,6 +78,26 @@ def _num(vals: dict, key: str, default: float) -> float:
         return float(vals[key])
     except (KeyError, TypeError, ValueError):
         return default
+
+
+def icon() -> dict:
+    """Omarchy's own block-character icon (`$OMARCHY_PATH/icon.txt`), the one
+    the About screen and fastfetch print. Read from the installed system at run
+    time, never copied into this repository; the page draws it as pixels in the
+    theme's accent. Absent Omarchy, there is no icon and the wordmark stands alone."""
+    import os
+    base = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy")
+    try:
+        f = base / "icon.txt"
+        if f.stat().st_size > 16384:
+            return {"available": False}
+        text = f.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {"available": False}
+    rows = [r.rstrip() for r in text.splitlines()][:80]
+    while rows and not rows[-1]:
+        rows.pop()
+    return {"available": bool(rows), "rows": [r[:200] for r in rows]}
 
 
 def available() -> bool:

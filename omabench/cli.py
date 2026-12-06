@@ -418,7 +418,7 @@ def cmd_service(args):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="omabench", description="A business analyst's workbench.")
+    p = argparse.ArgumentParser(prog="omabench", description="A personal project management suite.")
     p.add_argument("--version", action="version", version=f"omabench {__version__}")
     p.add_argument("--db", help="database path (default: $XDG_DATA_HOME/omabench/omabench.db)")
     sub = p.add_subparsers(dest="cmd", required=True)

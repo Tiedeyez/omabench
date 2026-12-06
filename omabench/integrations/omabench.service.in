@@ -1,5 +1,5 @@
 [Unit]
-Description=Omabench — a business analyst's workbench (local web UI + API)
+Description=Omabench — personal project management suite (local web UI + API)
 After=network.target
 
 [Service]

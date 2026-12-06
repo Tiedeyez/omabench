@@ -97,6 +97,10 @@ def _route(method, path, query, body, conn):
         from .integrations import omarchy
         return 200, omarchy.tokens()
 
+    if path == "/api/brand":
+        from .integrations import omarchy
+        return 200, omarchy.icon()
+
     # Restoring an export. Named rather than pattern-matched, because the
     # generic route below only accepts a numeric id after a resource.
     if path == "/api/projects/import":

@@ -1,7 +1,9 @@
 # Omabench
 
-A business analyst's workbench — projects, requirements, traceability, RAID,
-stakeholders, meetings, a dashboard, and generated reports, in one local tool.
+A personal project management suite for Omarchy — projects, tasks and a
+timeline, requirements and traceability, RAID, stakeholders, meetings, a
+dashboard and generated documents, in one local tool. Drawn in Omarchy's pixel
+grain, wearing your live theme, and run from the keyboard.
 With an **inbox for the decisions your coding agents need from you**: an agent
 files the question, you answer it when you get to it, and the agent collects the
 answer on its next run.
@@ -158,12 +160,34 @@ data. States are drawn as a colour *and* a texture with their name beside them,
 text meets WCAG AAA contrast on the built-in palette, and the page prints cleanly (`Print`, or your
 browser's own print command).
 
+## The look
+
+Omabench is drawn in Omarchy's own grain: pixel blocks, like the OMARCHY
+wordmark and the block-character logo.
+
+- **Your theme, live.** Every colour, the control fills and borders, the type
+  scale and the font come from the active Omarchy theme, and an open page
+  repaints within seconds of `omarchy theme set`. Without Omarchy it falls back
+  to a plain dark palette.
+- **Omarchy's icon** (`icon.txt`, the one About and fastfetch print) is the
+  brand mark and the favicon, drawn one pixel per block in your accent colour.
+  It is read from your installed system, not shipped here.
+- **Pixel frames:** every card, control and sheet has the corner pixel knocked
+  out; progress bars fill as cells; states are told apart by ordered dithers,
+  not hue alone, so a strict monochrome theme still reads; milestones are
+  stepped pixel diamonds.
+
 ## Keyboard
 
-Omabench is keyboard-native, using the same bindings as the Omarchy shell:
+Omabench is keyboard-first, using the same bindings as the Omarchy shell, plus a
+menu that goes anywhere:
 
 | | |
 |---|---|
+| `:` · `Ctrl-K` | **the menu**: type a few letters of where to go or what to do ("north raid", "inbox") and `Enter` |
+| `i` · `o` · `p` | inbox · overview · projects |
+| `1`–`9` in the inbox | answer the ask under the cursor with that option |
+| `a` · `x` in the inbox | type an answer · drop it |
 | `j` `k` · `↓` `↑` | move the cursor |
 | `g` `G` | first / last row |
 | `Enter` `Space` | open the row |
@@ -238,7 +262,6 @@ not offered under `/api/spaces/`.
 | Omarchy bar widget — decisions waiting, click to open the inbox | done |
 | Reports — charter, register, traceability, RAID, stakeholders, status, **BRD** | done |
 | Omarchy theme + tailnet + systemd integrations | done |
-| Substrate integration — inherit to the OKE | planned |
 
 Tests: `python3 tests/test_core.py && python3 tests/test_inbox.py`.
 
