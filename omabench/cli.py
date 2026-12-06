@@ -402,7 +402,9 @@ def cmd_tailscale(args):
         return
     if args.action == "off":
         r = ts.off(path=args.path)
-        print("removed the mount" if r["ok"] else f"failed: {r['reason']}")
+        if not r["ok"]:
+            sys.exit(f"failed: {r['reason']}")
+        print(r.get("note") and f"nothing to remove: {args.path} is not mounted" or "removed the mount")
 
 
 def cmd_service(args):

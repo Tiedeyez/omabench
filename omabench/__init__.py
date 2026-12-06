@@ -7,4 +7,4 @@ first. Stdlib only, SQLite-backed, no build step. Runs anywhere Python 3.11+ doe
 the Omarchy touches (theme, icon, bar widget) are optional — see omabench.integrations.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"

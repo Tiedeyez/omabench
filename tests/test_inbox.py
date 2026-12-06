@@ -123,6 +123,57 @@ def table_cells_are_escaped():
         assert not re.match(r"r\.\w+ (\|\||\?\?) ", body), body      # a bare stored value
 
 
+def tailscale_off_touches_only_its_own_mount():
+    """`tailscale off` removes the Omabench path or fails; it never resets Serve."""
+    import subprocess
+    from omabench.integrations import tailscale as ts
+    calls = []
+    state = {"mounts": {"/": "http://127.0.0.1:1", "/bench": "http://127.0.0.1:7790"}, "rc": 0, "sticks": False}
+
+    def fake_ts(*args, check=True):
+        calls.append(args)
+        out = ""
+        if args[:2] == ("serve", "status"):
+            out = "\n".join(f"|-- {p}  proxy {t}" for p, t in state["mounts"].items())
+        if args[:1] == ("serve",) and args[-1] == "off" and state["rc"] == 0 and not state["sticks"]:
+            state["mounts"].pop(args[2], None)
+        rc = state["rc"] if args[-1] == "off" else 0
+        return subprocess.CompletedProcess(args, rc, out, "boom" if rc else "")
+
+    with mock.patch.object(ts, "_ts", fake_ts), mock.patch.object(ts, "magic_dns", lambda: "h.ts.net"):
+        state["rc"] = 1                                   # per-path off not supported / refused
+        r = ts.off("/bench")
+        assert not r["ok"] and "boom" in r["reason"], r
+        assert state["mounts"] == {"/": "http://127.0.0.1:1", "/bench": "http://127.0.0.1:7790"}
+        state["rc"], state["sticks"] = 0, True            # says ok, but the mount is still there
+        assert not ts.off("/bench")["ok"]
+        state["sticks"] = False
+        assert ts.off("/bench") == {"ok": True, "path": "/bench"}
+        assert state["mounts"] == {"/": "http://127.0.0.1:1"}, "other routes untouched"
+        assert ts.off("/bench").get("note") == "no such mount"
+    assert not any("reset" in c for c in calls), calls
+
+
+def manifest_fits_the_marketplace():
+    """The marketplace's own limits (its build-catalog.mjs), so a long
+    description fails here rather than at submission."""
+    import re
+    from omabench import __version__
+    m = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    limits = {"id": 128, "name": 120, "version": 64, "author": 120, "description": 500, "license": 120}
+    for field, most in limits.items():
+        v = m[field]
+        assert isinstance(v, str) and v.strip() == v and 0 < len(v) <= most, (field, len(v))
+        assert not re.search(r"[\x00-\x1f\x7f-\x9f]", v), field
+    assert m["schemaVersion"] == 1 and m["version"] == __version__
+    assert m["id"] == m["id"].lower() and not m["id"].startswith("omarchy.")
+    assert m["barWidget"]["defaultSection"] in ("left", "centerBegin", "center", "centerEnd", "tray", "right")
+    for kind in m["kinds"]:
+        entry = m["entryPoints"]["barWidget" if kind == "bar-widget" else kind]
+        assert (ROOT / entry).is_file() and not entry.startswith("/") and ".." not in entry
+    assert not any(p.is_symlink() for p in ROOT.rglob("*") if ".git" not in p.parts)
+
+
 def import_ignores_unknown_columns():
     conn, _ = fresh()
     p = project(conn, "Source")
@@ -260,7 +311,8 @@ def demo_is_dated_from_today():
 
 
 if __name__ == "__main__":
-    for fn in (demo_is_dated_from_today, brand_icon, table_cells_are_escaped, asks_round_trip, import_ignores_unknown_columns, server_guards,
+    for fn in (demo_is_dated_from_today, brand_icon, table_cells_are_escaped,
+               tailscale_off_touches_only_its_own_mount, manifest_fits_the_marketplace, asks_round_trip, import_ignores_unknown_columns, server_guards,
                cli_round_trip, skill_install):
         fn()
         print(f"ok  {fn.__name__}")

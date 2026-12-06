@@ -82,13 +82,28 @@ def serve(port: int = 7790, path: str = DEFAULT_PATH) -> dict:
 
 
 def off(path: str = DEFAULT_PATH) -> dict:
+    """Remove the Omabench mount, and only that mount.
+
+    It never falls back to `tailscale serve reset`: that clears every Serve
+    route on the machine, including ones that have nothing to do with Omabench.
+    If this path cannot be removed (an old tailscale without per-path `off`, a
+    permission error), it says so and leaves everything as it was. Success is
+    reported only once the mount is confirmed gone from `serve status`.
+    """
     if not path.startswith("/"):
         path = "/" + path
     try:
-        # newer tailscale: `serve --set-path X off`; older: `serve reset` clears all.
+        if path not in status().get("mounts", {}):
+            return {"ok": True, "path": path, "note": "no such mount"}
         r = _ts("serve", "--set-path", path, "off", check=False)
-        if r.returncode != 0:
-            _ts("serve", "reset", check=False)
     except TailscaleUnavailable as e:
         return {"ok": False, "reason": str(e)}
+    if r.returncode != 0:
+        why = (r.stderr or r.stdout or "").strip() or f"tailscale exited {r.returncode}"
+        return {"ok": False, "path": path, "reason":
+                f"could not remove {path}: {why}. Nothing else was changed; "
+                f"remove it yourself with `tailscale serve --set-path {path} off`."}
+    if path in status().get("mounts", {}):
+        return {"ok": False, "path": path,
+                "reason": f"{path} is still mounted after `off`; nothing else was changed"}
     return {"ok": True, "path": path}

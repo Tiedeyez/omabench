@@ -2,11 +2,13 @@
   "schemaVersion": 1,
   "id": "tiedeyez.omabench",
   "name": "Omabench",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": "Tiedeyez",
   "license": "MIT",
-  "description": "A personal project management suite in Omarchy's pixel style: projects, tasks and a timeline, requirements and traceability, RAID, meetings, a dashboard and generated documents in a local web app that wears your live theme and runs from the keyboard. It has an inbox for the decisions your coding agents need from you: agents file questions with `omabench ask` and collect your answers on their next run. Connecting your agents is a one-time step you run yourself: `omabench skill install` writes a skill for Claude Code and other agents that read ~/.agents/skills (optional; the suite works without it). The bar widget shows how many decisions are waiting and opens the inbox. Stdlib Python 3.11+, SQLite, loopback only; no account, no network calls.",
-  "kinds": ["bar-widget"],
+  "description": "A personal project management suite in Omarchy's pixel style: projects, tasks, a timeline, requirements, RAID and a dashboard in a local web app that follows your theme and runs from the keyboard. Its inbox holds the decisions your coding agents need from you; the bar widget counts them. Connecting agents is optional and yours to run once: `omabench skill install`. Python 3.11+, SQLite, loopback only; no account, no network calls.",
+  "kinds": [
+    "bar-widget"
+  ],
   "entryPoints": {
     "barWidget": "plugin/OmabenchWidget.qml"
   },

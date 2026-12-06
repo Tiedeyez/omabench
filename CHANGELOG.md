@@ -2,6 +2,20 @@
 
 Every release here is a real `git log` you can read yourself.
 
+## 0.3.1 — 2026-12-05
+
+Both found by the Omarchy marketplace's review of 0.3.0.
+
+- **`omabench tailscale off` could remove unrelated Tailscale routes.** When
+  removing the Omabench path failed, it fell back to `tailscale serve reset`,
+  which clears every Serve route on the machine, and it reported success either
+  way. It now touches only its own path, never resets, exits non-zero with the
+  reason when the path cannot be removed, and reports success only once the
+  mount is confirmed gone. Thanks to the marketplace reviewer who caught it.
+- The manifest description was over the marketplace's 500-character limit. It
+  is shorter, says that connecting agents is a step you run yourself, and a
+  test now holds every manifest field to its limit.
+
 ## 0.3.0 — 2026-12-05
 
 The first public release.
