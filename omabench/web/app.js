@@ -1934,6 +1934,7 @@ addEventListener("focus", applyTheme);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) applyTheme(); });
 (async () => {
   await applyTheme();
+  drawMark();          // also without a theme to follow: the icon has its own source
   try { const meta = await api("GET", "/api/meta"); $("#ver").textContent = "v" + meta.version; $("#foot-ver").textContent = `omabench v${meta.version}`; } catch {}
   route();
 })();
