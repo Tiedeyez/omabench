@@ -2,6 +2,28 @@
 
 Every release here is a real `git log` you can read yourself.
 
+## 0.3.2 — 2026-12-05
+
+"It could not check" is no longer reported as "it is fine". The first item is
+from the marketplace's second review; the rest were found by reading the same
+two modules for the same mistake.
+
+- **`omabench tailscale off` could report success without knowing.** A missing
+  `tailscale` CLI or a failed `tailscale serve status` was read as "no routes",
+  so `off` said the route was absent or removed when it had verified neither.
+  An unreadable status is now its own state: `off` changes nothing and returns
+  an error, both before the removal and when confirming it afterwards.
+  `omabench tailscale status` exits non-zero when the status cannot be read.
+- `omabench tailscale serve` reports success only when the Serve status shows
+  the route serving the right target, not on the command's exit code alone.
+- Every `tailscale` and `systemctl` call has a timeout; one that hangs is an
+  error rather than a frozen CLI.
+- `omabench service uninstall` printed "service removed" whatever happened. It
+  now reports each failure (could not disable, still active, could not remove
+  the file) and exits non-zero. `service install` reports a failed
+  `daemon-reload` or `enable`. Neither touches an `omabench.service` unit file
+  that Omabench did not write.
+
 ## 0.3.1 — 2026-12-05
 
 Both found by the Omarchy marketplace's review of 0.3.0.

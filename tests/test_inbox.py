@@ -124,34 +124,121 @@ def table_cells_are_escaped():
 
 
 def tailscale_off_touches_only_its_own_mount():
-    """`tailscale off` removes the Omabench path or fails; it never resets Serve."""
+    """`tailscale off` removes the Omabench path or fails. It never resets
+    Serve, and it never reports a route gone that it could not check."""
     import subprocess
     from omabench.integrations import tailscale as ts
     calls = []
-    state = {"mounts": {"/": "http://127.0.0.1:1", "/bench": "http://127.0.0.1:7790"}, "rc": 0, "sticks": False}
+    st = {"mounts": {"/": "http://127.0.0.1:1", "/bench": "http://127.0.0.1:7790"},
+          "off_rc": 0, "sticks": False, "status_rc": [0], "missing": False, "hang": False}
 
     def fake_ts(*args, check=True):
         calls.append(args)
-        out = ""
+        if st["missing"]:
+            raise ts.TailscaleUnavailable("the `tailscale` CLI is not installed")
+        if st["hang"]:
+            raise ts.TailscaleUnavailable("tailscale did not answer within 20 seconds")
         if args[:2] == ("serve", "status"):
-            out = "\n".join(f"|-- {p}  proxy {t}" for p, t in state["mounts"].items())
-        if args[:1] == ("serve",) and args[-1] == "off" and state["rc"] == 0 and not state["sticks"]:
-            state["mounts"].pop(args[2], None)
-        rc = state["rc"] if args[-1] == "off" else 0
-        return subprocess.CompletedProcess(args, rc, out, "boom" if rc else "")
+            rc = st["status_rc"].pop(0) if len(st["status_rc"]) > 1 else st["status_rc"][0]
+            out = "\n".join(f"|-- {p}  proxy {t}" for p, t in st["mounts"].items())
+            return subprocess.CompletedProcess(args, rc, out if rc == 0 else "", "status boom" if rc else "")
+        if args[:1] == ("serve",) and args[-1] == "off":
+            if st["off_rc"] == 0 and not st["sticks"]:
+                st["mounts"].pop(args[2], None)
+            return subprocess.CompletedProcess(args, st["off_rc"], "", "boom" if st["off_rc"] else "")
+        if args[:2] == ("serve", "--bg"):
+            if not st["sticks"]:
+                st["mounts"][args[3]] = args[4]
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return subprocess.CompletedProcess(args, 0, "{}", "")
 
+    both = {"/": "http://127.0.0.1:1", "/bench": "http://127.0.0.1:7790"}
     with mock.patch.object(ts, "_ts", fake_ts), mock.patch.object(ts, "magic_dns", lambda: "h.ts.net"):
-        state["rc"] = 1                                   # per-path off not supported / refused
+        # the status cannot be read: unknown is an error, not "absent"
+        st["status_rc"] = [1]
+        r = ts.off("/bench")
+        assert not r["ok"] and "cannot tell" in r["reason"] and "status boom" in r["reason"], r
+        assert not any(c[-1] == "off" for c in calls), "must not act on an unknown state"
+        assert ts.status()["known"] is False and ts.status()["mounts"] == {}
+        st["status_rc"] = [0]
+        st["missing"] = True
+        assert not ts.off("/bench")["ok"], "missing CLI is not success"
+        st["missing"], st["hang"] = False, True
+        assert not ts.off("/bench")["ok"], "a tailscale that hangs is not success"
+        st["hang"] = False
+        # removal refused
+        st["off_rc"] = 1
         r = ts.off("/bench")
         assert not r["ok"] and "boom" in r["reason"], r
-        assert state["mounts"] == {"/": "http://127.0.0.1:1", "/bench": "http://127.0.0.1:7790"}
-        state["rc"], state["sticks"] = 0, True            # says ok, but the mount is still there
+        assert st["mounts"] == both
+        # says ok, but the mount is still there
+        st["off_rc"], st["sticks"] = 0, True
         assert not ts.off("/bench")["ok"]
-        state["sticks"] = False
+        st["sticks"] = False
+        # removal worked but the confirming status read fails: not success
+        st["status_rc"] = [0, 1]
+        r = ts.off("/bench")
+        assert not r["ok"] and "could not confirm" in r["reason"], r
+        st["status_rc"] = [0]
+        st["mounts"] = dict(both)
         assert ts.off("/bench") == {"ok": True, "path": "/bench"}
-        assert state["mounts"] == {"/": "http://127.0.0.1:1"}, "other routes untouched"
+        assert st["mounts"] == {"/": "http://127.0.0.1:1"}, "other routes untouched"
         assert ts.off("/bench").get("note") == "no such mount"
+        # serve: success is what the status shows
+        st["sticks"] = True
+        assert not ts.serve(7790, "/bench")["ok"], "accepted but not serving is not success"
+        st["sticks"] = False
+        st["status_rc"] = [1]
+        r = ts.serve(7790, "/bench")
+        assert not r["ok"] and "could not confirm" in r["reason"], r
+        st["status_rc"] = [0]
+        assert ts.serve(7790, "/bench")["ok"] and st["mounts"]["/bench"] == "http://127.0.0.1:7790"
     assert not any("reset" in c for c in calls), calls
+
+
+def service_reports_what_happened():
+    """install/uninstall report success only when it is true, and leave a unit
+    file they did not write alone."""
+    import subprocess
+    from omabench.integrations import service as sv
+    with tempfile.TemporaryDirectory() as d:
+        unit = pathlib.Path(d) / sv.UNIT_NAME
+        st = {"fail": None, "active": "inactive"}
+        calls = []
+
+        def fake(*args):
+            calls.append(args)
+            if st["fail"] and args[0] == st["fail"]:
+                return subprocess.CompletedProcess(args, 1, "", "nope")
+            if args[0] == "enable":
+                st["active"] = "active"
+            if args[0] == "disable" and st["active"] != "stuck":
+                st["active"] = "inactive"
+            if args[0] == "is-active":
+                return subprocess.CompletedProcess(args, 0, ("active" if st["active"] == "stuck" else st["active"]) + "\n", "")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with mock.patch.object(sv, "_systemctl", fake), mock.patch.object(sv, "_unit_dir", lambda: pathlib.Path(d)), \
+                mock.patch.object(sv, "available", lambda: True):
+            assert sv.uninstall() == {"ok": True, "note": "not installed"}
+            unit.write_text("[Unit]\nDescription=Someone else's\n")
+            assert not sv.install()["ok"] and "Someone else" in unit.read_text(), "foreign unit kept"
+            assert not sv.uninstall()["ok"] and unit.exists()
+            unit.unlink()
+            st["fail"] = "enable"
+            r = sv.install()
+            assert not r["ok"] and "nope" in r["reason"], r
+            st["fail"] = None
+            r = sv.install()
+            assert r["ok"] and r["state"] == "active" and sv.MARK in unit.read_text(), r
+            st["fail"] = "disable"
+            r = sv.uninstall()
+            assert not r["ok"] and unit.exists() and "nope" in r["reason"], r
+            st["fail"], st["active"] = None, "stuck"
+            r = sv.uninstall()
+            assert not r["ok"] and unit.exists() and "still active" in r["reason"], r
+            st["active"] = "active"
+            assert sv.uninstall() == {"ok": True} and not unit.exists()
 
 
 def manifest_fits_the_marketplace():
@@ -312,7 +399,8 @@ def demo_is_dated_from_today():
 
 if __name__ == "__main__":
     for fn in (demo_is_dated_from_today, brand_icon, table_cells_are_escaped,
-               tailscale_off_touches_only_its_own_mount, manifest_fits_the_marketplace, asks_round_trip, import_ignores_unknown_columns, server_guards,
+               tailscale_off_touches_only_its_own_mount, service_reports_what_happened,
+               manifest_fits_the_marketplace, asks_round_trip, import_ignores_unknown_columns, server_guards,
                cli_round_trip, skill_install):
         fn()
         print(f"ok  {fn.__name__}")

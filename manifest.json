@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "tiedeyez.omabench",
   "name": "Omabench",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "author": "Tiedeyez",
   "license": "MIT",
   "description": "A personal project management suite in Omarchy's pixel style: projects, tasks, a timeline, requirements, RAID and a dashboard in a local web app that follows your theme and runs from the keyboard. Its inbox holds the decisions your coding agents need from you; the bar widget counts them. Connecting agents is optional and yours to run once: `omabench skill install`. Python 3.11+, SQLite, loopback only; no account, no network calls.",

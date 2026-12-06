@@ -387,6 +387,8 @@ def cmd_tailscale(args):
             print("tailscale CLI not found — Omabench runs fine without it.")
             return
         print(f"tailnet host: {s['dns'] or '(unknown)'}")
+        if not s["known"]:
+            sys.exit(f"could not read the Serve status: {s.get('error', 'unknown error')}")
         if s["mounts"]:
             for path, target in s["mounts"].items():
                 print(f"  {path:<12} -> {target}")
@@ -415,8 +417,11 @@ def cmd_service(args):
             sys.exit(r.get("reason") or f"unit state: {r.get('state')}")
         print(f"installed and started: {r['unit']}\nstate: {r['state']}")
     else:
-        service.uninstall()
-        print("service removed")
+        r = service.uninstall()
+        if not r["ok"]:
+            sys.exit(f"failed: {r['reason']}")
+        print("nothing to remove: the service is not installed" if r.get("note") == "not installed"
+              else "service removed" + (f" ({r['note']})" if r.get("note") else ""))
 
 
 def build_parser() -> argparse.ArgumentParser:
