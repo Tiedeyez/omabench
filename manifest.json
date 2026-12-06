@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "tiedeyez.omabench",
+  "name": "Omabench",
+  "version": "0.3.0",
+  "author": "Tiedeyez",
+  "license": "MIT",
+  "description": "A business analyst's workbench with an inbox for the decisions your coding agents need from you. Projects, requirements, traceability, RAID, stakeholders, meetings, a dashboard and generated documents (charter, status, BRD) in a local web app; agents file questions with `omabench ask` and collect your answers on their next run. The bar widget shows how many decisions are waiting and opens the inbox. Stdlib Python 3.11+, SQLite, loopback only; no account, no network calls.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "plugin/OmabenchWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Omabench",
+    "description": "Decisions waiting on you, across every project. Click to open the inbox.",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

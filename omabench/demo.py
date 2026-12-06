@@ -9,11 +9,31 @@ traceability matrix is that it shows you the gaps.
 """
 from __future__ import annotations
 
+import re
+from datetime import date, timedelta
+
 from .api import handle
+
+# The story below is told as of this day. Seeding moves every date by the same
+# amount so that "today" in the demo is the day you run it: the dashboard reads
+# as a project in flight, not one abandoned months ago.
+STORY_TODAY = date(2026, 9, 12)
+_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_shift = timedelta(0)
+
+
+def _move(v):
+    if isinstance(v, str):
+        return _DATE.sub(lambda m: (date(int(m[1]), int(m[2]), int(m[3])) + _shift).isoformat(), v)
+    if isinstance(v, dict):
+        return {k: _move(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_move(x) for x in v]
+    return v
 
 
 def _c(conn, method, path, body=None, query=None):
-    status, payload = handle(method, path, query or {}, body, conn)
+    status, payload = handle(method, path, query or {}, _move(body), conn)
     if status >= 400:
         raise RuntimeError(f"{status}: {payload}")
     return payload
@@ -162,8 +182,11 @@ Not an action — Legal has no concerns with the current reason wording.
 """
 
 
-def seed(conn) -> dict:
-    """Create the demo project. Returns a small summary."""
+def seed(conn, today: date | None = None) -> dict:
+    """Create the demo project, dated so that its story's today is `today`
+    (default: the real today). Returns a small summary."""
+    global _shift
+    _shift = (today or date.today()) - STORY_TODAY
     existing = [p for p in _c(conn, "GET", "/api/projects") if p["key"] == PROJECT["key"]]
     for p in existing:
         _c(conn, "DELETE", f"/api/projects/{p['id']}")

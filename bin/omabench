@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run Omabench from wherever this checkout lives: the Omarchy plugin folder,
+# a git clone, anywhere. No install step; Python 3.11+ is the only need.
+here=$(dirname "$(readlink -f "$0")")
+PYTHONPATH="$here/..${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m omabench "$@"

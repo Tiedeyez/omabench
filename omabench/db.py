@@ -248,6 +248,15 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE task ADD COLUMN start_date TEXT;
     """,
+    # 5 — the asks inbox. A decision can be *asked* of the person by an agent
+    # (or a colleague): who asked, the choices offered, and when it was answered,
+    # so the asker can collect the answer later without anyone relaying it.
+    """
+    ALTER TABLE raid ADD COLUMN options TEXT NOT NULL DEFAULT '';
+    ALTER TABLE raid ADD COLUMN asked_by TEXT NOT NULL DEFAULT '';
+    ALTER TABLE raid ADD COLUMN answered_at TEXT;
+    CREATE INDEX idx_raid_inbox ON raid(kind, status);
+    """,
 ]
 
 PRIVATE_SPACE = "personal"

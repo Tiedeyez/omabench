@@ -631,3 +631,20 @@ select.inline {
   .dx-card h2 { break-after: avoid; }
   .dx-grid { gap: 10pt; }
 }
+
+/* -- the asks inbox -------------------------------------------------------- */
+.inbox { display: grid; gap: var(--xxl); margin-top: var(--xxl); }
+.ask {
+  background: var(--surface); border: var(--border-w) solid var(--line);
+  border-radius: var(--radius); padding: var(--xxxl) var(--huge);
+}
+.ask.kb, .ask:focus-within { border-color: var(--accent); }
+.ask-meta { color: var(--muted); font-size: 0.86em; }
+.ask-q { margin: var(--xs) 0; font-size: 1.15em; line-height: 1.35; }
+.ask-why { margin: 0 0 var(--md); color: var(--text); white-space: pre-wrap; }
+.ask-opts { flex-wrap: wrap; gap: var(--sm); margin-bottom: var(--md); }
+.ask-opts:empty { display: none; }
+.ask-free { gap: var(--sm); flex-wrap: wrap; }
+.ask-free input { flex: 1 1 240px; min-width: 0; }
+.ask-done-h { margin-top: var(--huge); }
+.ask-late { color: var(--warn); }

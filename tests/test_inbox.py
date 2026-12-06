@@ -1,0 +1,238 @@
+"""The asks inbox, the import column whitelist, the server's guards, the CLI
+and the agent skill. Run: python3 tests/test_inbox.py"""
+import http.client
+import io
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import threading
+from contextlib import redirect_stdout
+from http.server import ThreadingHTTPServer
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from omabench import cli, db, server  # noqa: E402
+from omabench.api import handle  # noqa: E402
+
+
+def fresh():
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    return db.connect(path), path
+
+
+def call(conn, method, path, body=None, query=None):
+    return handle(method, path, query or {}, body, conn)
+
+
+def project(conn, name="Inbox Test"):
+    s, p = call(conn, "POST", "/api/projects", {"name": name})
+    assert s == 201, p
+    return p
+
+
+def asks_round_trip():
+    conn, _ = fresh()
+    p = project(conn)
+    body = {"project": p["key"], "question": "SQLite or Postgres?",
+            "options": "SQLite|Postgres", "why": "blocks the schema", "asked_by": "claude-code"}
+    s, a = call(conn, "POST", "/api/inbox", body)
+    assert s == 201 and a["created"] and a["code"] == "DEC-001", a
+    assert a["options"] == ["SQLite", "Postgres"], a["options"]
+
+    # the same question from the same asker is not filed twice
+    s, again = call(conn, "POST", "/api/inbox", body)
+    assert s == 200 and not again["created"] and again["id"] == a["id"]
+    # the same wording from someone else is a separate ask
+    s, other = call(conn, "POST", "/api/inbox", {**body, "asked_by": "codex"})
+    assert s == 201 and other["id"] != a["id"]
+
+    s, w = call(conn, "GET", "/api/inbox", query={"asked_by": "claude-code"})
+    assert [r["id"] for r in w] == [a["id"]]
+    s, b = call(conn, "GET", "/api/badge")
+    assert b["asks"] == 2, b
+
+    # an ask is an ordinary RAID decision
+    s, raid = call(conn, "GET", "/api/raid", query={"project_id": str(p["id"])})
+    assert {r["code"] for r in raid} == {"DEC-001", "DEC-002"}
+
+    s, ans = call(conn, "POST", f"/api/inbox/{a['id']}/answer", {"response": "SQLite"})
+    assert s == 200 and ans["status"] == "decided" and ans["answered_at"], ans
+    s, got = call(conn, "GET", "/api/inbox/answered", query={"asked_by": "claude-code"})
+    assert len(got) == 1 and got[0]["response"] == "SQLite"
+    s, none = call(conn, "GET", "/api/inbox/answered",
+                   query={"asked_by": "claude-code", "since": "2999-01-01"})
+    assert none == []
+
+    # settling through the plain RAID form stamps answered_at too; reopening clears it
+    s, _ = call(conn, "PATCH", f"/api/raid/{other['id']}", {"status": "decided", "response": "Postgres"})
+    s, row = call(conn, "GET", f"/api/raid/{other['id']}")
+    assert row["answered_at"], row
+    call(conn, "PATCH", f"/api/raid/{other['id']}", {"status": "open"})
+    s, row = call(conn, "GET", f"/api/raid/{other['id']}")
+    assert row["answered_at"] is None, row
+
+    # validation
+    s, e = call(conn, "POST", "/api/inbox", {"project": p["key"]})
+    assert s == 422, e
+    s, e = call(conn, "POST", "/api/inbox", {"project": "nope", "question": "x"})
+    assert s == 404, e
+    s, e = call(conn, "POST", "/api/inbox", {"project": p["key"], "question": "x" * 5000})
+    assert s == 422, e
+    s, e = call(conn, "POST", "/api/inbox", {"project": p["key"], "question": "x", "due": "soon"})
+    assert s == 422, e
+    s, e = call(conn, "POST", f"/api/inbox/{a['id']}/answer", {"response": ""})
+    assert s == 422, e
+    s, r = call(conn, "POST", f"/api/inbox/{other['id']}/answer", {"status": "closed"})
+    assert s == 200 and r["status"] == "closed"
+    s, risk = call(conn, "POST", "/api/raid", {"project_id": p["id"], "kind": "risk", "summary": "r"})
+    s, e = call(conn, "POST", f"/api/inbox/{risk['id']}/answer", {"response": "x"})
+    assert s == 404, e
+
+
+def import_ignores_unknown_columns():
+    conn, _ = fresh()
+    p = project(conn, "Source")
+    call(conn, "POST", "/api/tasks", {"project_id": p["id"], "title": "t"})
+    s, bundle = call(conn, "GET", f"/api/projects/{p['id']}/export")
+    bundle["rows"]["task"][0]["title) VALUES (1); --"] = "x"
+    bundle["rows"]["task"][0]["not_a_column"] = "x"
+    s, r = call(conn, "POST", "/api/projects/import", bundle)
+    assert s == 201 and r["counts"]["task"] == 1, r
+    bundle["rows"]["task"] = ["not an object"]
+    s, r = call(conn, "POST", "/api/projects/import", bundle)
+    assert s == 422, r
+
+
+def server_guards():
+    conn, path = fresh()
+    server._conn = conn
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    port = httpd.server_address[1]
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+
+    def req(method, url, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request(method, url, body=body, headers=headers or {})
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, dict(r.getheaders()), data
+
+    js = {"Content-Type": "application/json"}
+    try:
+        s, h, _ = req("GET", "/")
+        assert s == 200 and "frame-ancestors 'none'" in h.get("Content-Security-Policy", ""), h
+        assert h.get("X-Content-Type-Options") == "nosniff"
+        s, _, _ = req("GET", "/api/meta", headers={"Host": "attacker.example:%d" % port})
+        assert s == 421, s
+        s, _, _ = req("GET", "/api/meta", headers={"Host": "desktop.tail0000.ts.net"})
+        assert s == 200, s
+        s, _, _ = req("POST", "/api/projects", json.dumps({"name": "x"}),
+                      {**js, "Origin": "https://attacker.example"})
+        assert s == 403, s
+        s, _, _ = req("POST", "/api/projects", json.dumps({"name": "x"}),
+                      {**js, "Sec-Fetch-Site": "cross-site"})
+        assert s == 403, s
+        s, _, _ = req("POST", "/api/projects", json.dumps({"name": "x"}),
+                      {"Content-Type": "text/plain"})
+        assert s == 415, s
+        s, _, _ = req("POST", "/api/projects", "[1]", js)
+        assert s == 400, s
+        s, _, _ = req("POST", "/api/projects", "",
+                      {**js, "Content-Length": str(server.MAX_BODY + 1)})
+        assert s == 413, s
+        s, _, _ = req("POST", "/api/projects", json.dumps({"name": "Local"}),
+                      {**js, "Origin": "http://127.0.0.1:%d" % port})
+        assert s == 201, s
+        s, _, _ = req("DELETE", "/api/projects/1", headers={"Origin": "https://attacker.example"})
+        assert s == 403, s
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def run_cli(*argv):
+    out = io.StringIO()
+    with redirect_stdout(out):
+        cli.main(list(argv))
+    return out.getvalue()
+
+
+def cli_round_trip():
+    _, path = fresh()
+    run_cli("--db", path, "project", "add", "Cli Proj", "--key", "cli")
+    out = run_cli("--db", path, "ask", "cli", "Which?", "--options", "A|B", "--by", "agent")
+    assert out.startswith("filed: "), out
+    assert run_cli("--db", path, "ask", "cli", "Which?", "--options", "A|B",
+                   "--by", "agent").startswith("already waiting"), "dedupe"
+    rows = json.loads(run_cli("--db", path, "inbox", "--json"))
+    assert len(rows) == 1
+    out = run_cli("--db", path, "answer", str(rows[0]["id"]), "2")
+    assert "decided: B" in out, out
+    got = json.loads(run_cli("--db", path, "answers", "--by", "agent", "--json"))
+    assert got[0]["response"] == "B"
+    assert "nothing is waiting" in run_cli("--db", path, "inbox")
+
+    run_cli("--db", path, "task", "add", "cli", "Do it", "--due", "2000-01-01")
+    b = json.loads(run_cli("--db", path, "badge", "--json"))
+    assert b == {**b, "asks": 0, "overdue_tasks": 1}, b
+    tid = json.loads(run_cli("--db", path, "tasks", "cli", "--json"))[0]["id"]
+    run_cli("--db", path, "task", "done", str(tid))
+    assert json.loads(run_cli("--db", path, "tasks", "cli", "--open", "--json")) == []
+    assert json.loads(run_cli("--db", path, "badge", "--json"))["overdue_tasks"] == 0
+
+
+def skill_install():
+    from omabench import skill
+    with tempfile.TemporaryDirectory() as home:
+        targets = (pathlib.Path(home) / "a" / "omabench", pathlib.Path(home) / "c" / "omabench")
+        with mock.patch.object(skill, "TARGETS", targets):
+            text = skill.text()
+            assert "OMABENCH" not in text and "bin/omabench" in text, text[:300]
+            assert len(skill.install()) == 2
+            assert all((d / "SKILL.md").is_file() for d in targets)
+            assert len(skill.uninstall()) == 2
+            assert not any(d.exists() for d in targets)
+            # a SKILL.md someone else wrote is left alone
+            targets[0].mkdir(parents=True)
+            (targets[0] / "SKILL.md").write_text("mine")
+            try:
+                skill.install()
+                raise AssertionError("overwrote a foreign SKILL.md")
+            except SystemExit:
+                pass
+            assert skill.uninstall() == []
+            assert (targets[0] / "SKILL.md").read_text() == "mine"
+
+
+def demo_is_dated_from_today():
+    from datetime import date
+    from omabench import demo
+    for today in (date(2026, 9, 12), date(2031, 3, 1)):
+        conn, _ = fresh()
+        r = demo.seed(conn, today=today)
+        s, d = call(conn, "GET", f"/api/projects/{r['project_id']}/dashboard",
+                    query={"today": today.isoformat()})
+        # the same story on any day: same overdue count, same next milestone gap
+        counts = (len(d["due"]["overdue"]),
+                  len(d["raid"]["decisions_pending"]))
+        if today == date(2026, 9, 12):
+            first = (counts, d["progress"]["tasks"]["total"])
+        else:
+            assert (counts, d["progress"]["tasks"]["total"]) == first, (counts, first)
+        s, p = call(conn, "GET", f"/api/projects/{r['project_id']}")
+        assert p["start_date"] < today.isoformat() < p["target_date"], p
+
+
+if __name__ == "__main__":
+    for fn in (demo_is_dated_from_today, asks_round_trip, import_ignores_unknown_columns, server_guards,
+               cli_round_trip, skill_install):
+        fn()
+        print(f"ok  {fn.__name__}")
+    print("all inbox tests passed")

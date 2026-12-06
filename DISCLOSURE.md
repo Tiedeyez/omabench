@@ -10,9 +10,17 @@ something here that the code contradicts, that is a bug — please open an issue
 
 ## What it is
 
-A **local application**, not an Omarchy shell plugin. You start it yourself and
-it stops when you stop it. It is a Python program that serves a web page to your
-own browser.
+A **local application** that serves a web page to your own browser, plus a
+small **Omarchy bar widget** (`plugin/OmabenchWidget.qml`) when you install it
+as a plugin. The web app runs only when you start it, when you click the widget,
+or when you install the optional service.
+
+The widget runs this repository's own `bin/omabench` with fixed arguments, never
+through a shell: `badge --json` once a minute and `inbox --json` while its list
+is open (both read the database and print two numbers or the waiting list), and
+`open --start --to inbox` when you click it (starts the web app on loopback if
+it is not running, then opens your browser). It reads at most 256 KiB of a reply
+and writes no files itself.
 
 It runs **with your user account's access**, the same as any script you run.
 There is no sandbox. That is true of most software you install, but it is worth
@@ -30,6 +38,7 @@ account, no API key.
 | `$XDG_DATA_HOME/omabench/omabench.db` (default `~/.local/share/omabench/omabench.db`) | always | your projects, requirements, RAID, everything. One SQLite file. Plus `-wal`/`-shm` alongside it while running |
 | `~/.config/systemd/user/omabench.service` | only if you run `omabench service install` | a user service so it restarts with your session. `omabench service uninstall` removes it |
 | a path you name | only when you run `omabench export -o <path>` | a JSON copy of one project, written exactly where you asked |
+| `~/.agents/skills/omabench/SKILL.md` and `~/.claude/skills/omabench/SKILL.md` | only if you run `omabench skill install` | instructions for coding agents. It refuses to overwrite a SKILL.md it did not write; `omabench skill uninstall` removes only its own |
 
 That is the complete list. It writes nowhere else — not to `/etc`, not to
 `/usr`, not outside your home directory, and never with `sudo`.
@@ -52,12 +61,15 @@ projects, your shell history, or anything else on the machine.
 
 ## What other programs it runs
 
-Two, both only when you explicitly ask, and neither on startup:
+Only these, each only when you ask, and none on startup:
 
 | Command | Triggered by |
 |---|---|
 | `systemctl --user …` | `omabench service install` / `uninstall` |
 | `tailscale …` | `omabench tailscale serve` / `status` / `off` |
+| `python3 -m omabench serve` (detached) | `omabench open --start`, which the bar widget runs when you click it and the app is not already up |
+| your default browser (Python's `webbrowser`) | `omabench open` |
+| `bin/omabench badge` / `inbox` | the bar widget, as described above |
 
 It never invokes a shell, never runs anything it downloads, and never executes
 anything from the database.
@@ -68,6 +80,14 @@ By default it **binds to `127.0.0.1` only** — loopback, reachable from your
 machine and nothing else. The web page talks to that local server and to
 nothing else: no CDN, no fonts from the internet, no analytics, no telemetry, no
 crash reporting, no update check. Omabench makes **zero outbound connections**.
+
+The server also defends that loopback port against the web pages you visit:
+it answers only to its own address (a `Host` check that defeats DNS
+rebinding), refuses writes that come from another site (`Origin` and
+`Sec-Fetch-Site`), accepts writes only as `application/json` (which a plain
+cross-site form cannot send), refuses bodies over 8 MiB, and serves the page
+with a Content-Security-Policy that allows only its own scripts and forbids
+framing. See `host_allowed` and `_guard` in `omabench/server.py`.
 
 If you run `omabench tailscale serve`, your own Tailscale reverse-proxies the
 loopback server onto **your tailnet** — your devices only. It is never exposed
@@ -90,15 +110,17 @@ by asking for them. See `_spaces` and `space_digest` in the source.
 
 ## What it does not do
 
-No auto-update. No background daemon unless you install the service yourself. No
+No auto-update. No background daemon unless you install the service yourself or
+click the bar widget (which starts the web app; it keeps running until you log
+out or stop it). No
 password, keyring, or credential access. No camera, microphone, location, or
 clipboard reading. No file access outside the paths listed above. No code
 execution from data.
 
 ## Who maintains it
 
-Tiedeyez. MIT licensed. The whole thing is about 2,000 lines of dependency-free
-Python plus one HTML page — small enough that you can read it before trusting
+Tiedeyez. MIT licensed. The whole thing is about 3,500 lines of dependency-free
+Python, one HTML page and one QML widget — small enough that you can read it before trusting
 it, which is the point.
 
 ## Check it yourself

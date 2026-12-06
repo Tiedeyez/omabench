@@ -2,14 +2,75 @@
 
 A business analyst's workbench — projects, requirements, traceability, RAID,
 stakeholders, meetings, a dashboard, and generated reports, in one local tool.
+With an **inbox for the decisions your coding agents need from you**: an agent
+files the question, you answer it when you get to it, and the agent collects the
+answer on its next run.
 
 - **Standalone.** Stdlib-only Python (3.11+), SQLite, no build step, no
   dependencies. `python3 -m omabench serve` and open a browser.
 - **Yours.** The database is a single file on your machine. Nothing phones home.
 - **Scriptable.** Every UI action is also a CLI command and a JSON API call.
 
-On a machine running [the Substrate](https://github.com/Tiedeyez) it grows
-optional whole-system wiring — see `omabench/integrations/` (not yet built).
+- **Agent-first.** `omabench ask`, `omabench answers` and `omabench skill
+  install` give Claude Code, Codex and other coding agents a way to ask you for
+  decisions without the question dying with the session.
+- **In your Omarchy bar.** A widget counts the decisions waiting on you and
+  opens the inbox.
+
+## Install as an Omarchy plugin
+
+```sh
+omarchy plugin add https://github.com/Tiedeyez/omabench --enable
+```
+
+That puts the repository in `~/.config/omarchy/plugins/tiedeyez.omabench/` and
+adds the widget to your bar. Click the inbox icon to open Omabench (it starts
+the local server if it is not running); right-click to see what is waiting.
+The command-line tool is `~/.config/omarchy/plugins/tiedeyez.omabench/bin/omabench`;
+link it onto your `PATH` if you want to type `omabench`:
+
+```sh
+ln -s ~/.config/omarchy/plugins/tiedeyez.omabench/bin/omabench ~/.local/bin/omabench
+```
+
+To keep the web app running across reboots, `omabench service install`.
+
+**Remove it:**
+
+```sh
+omabench skill uninstall            # only if you ran `omabench skill install`
+omabench service uninstall          # only if you ran `omabench service install`
+omarchy plugin remove tiedeyez.omabench
+rm -f ~/.local/bin/omabench         # only if you made the link above
+```
+
+Your data stays in `~/.local/share/omabench/` until you delete it yourself.
+
+## The asks inbox: decisions your agents need from you
+
+A coding agent that needs a call from you usually asks in its chat, and the
+question is gone when that chat ends. Omabench gives it somewhere to put it:
+
+```sh
+omabench ask my-project "Ship to EU stores first?" \
+  --options "EU first (recommended)|US first" \
+  --why "Decides which carrier integration is built first" --by claude-code
+omabench inbox                       # what is waiting on you, every project, oldest first
+omabench answer 42 1                 # answer with option 1 (or type the answer)
+omabench answers --by claude-code    # the agent collects answers on its next run
+```
+
+Or answer in the web UI's **Inbox** (press `i`), from the bar widget's count.
+An ask is an ordinary RAID decision (`DEC-00N`) with who asked and the options
+offered, so it shows in the project's RAID log, dashboard and BRD like any
+other decision, and settling it from the RAID form reaches the agent the same
+way. Filing the same question twice returns the waiting one, so a retrying
+agent cannot fill your inbox.
+
+`omabench skill install` writes a short skill to `~/.agents/skills/omabench/`
+and `~/.claude/skills/omabench/` that tells agents when to ask, how to collect
+answers and how to keep tasks current (`omabench task add`, `tasks`, `task done`).
+`omabench skill show` prints it first if you want to read it.
 
 ## Quick start
 
@@ -173,9 +234,13 @@ not offered under `/api/spaces/`.
 | Inline grid editing — change status/priority in the table, not a dialog | done |
 | Activity log — every state change, with what it was before | done |
 | Export / import — complete, re-importable, links intact | done |
+| **Asks inbox** — decisions agents need from you, answered once, collected by the asker | done |
+| Omarchy bar widget — decisions waiting, click to open the inbox | done |
 | Reports — charter, register, traceability, RAID, stakeholders, status, **BRD** | done |
 | Omarchy theme + tailnet + systemd integrations | done |
 | Substrate integration — inherit to the OKE | planned |
+
+Tests: `python3 tests/test_core.py && python3 tests/test_inbox.py`.
 
 ## License
 

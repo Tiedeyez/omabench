@@ -6,6 +6,55 @@ Every release here is a real `git log` you can read yourself.
 
 The version in the tree is 0.3.0; it has not been tagged.
 
+### The asks inbox
+
+Coding agents ask for decisions in their chat, and the question dies with the
+chat. Now they have somewhere to put it.
+
+- **`omabench ask <project> "<question>" --options "A|B" --why ... --by <agent>`**
+  files a decision for you. It is an ordinary RAID decision (`DEC-00N`) with two
+  new fields, who asked and the options offered, so it appears in the RAID log,
+  dashboard and BRD like any other. Filing the same open question again returns
+  the waiting one, so a retrying agent cannot flood you.
+- **The Inbox** (web UI, `i`, and `omabench inbox`): every open decision across
+  every project, longest-waiting first, with one-click option buttons, a box for
+  anything else, and Drop. Late ones say so.
+- **`omabench answers --by <agent> [--since ISO]`** is how the asker collects
+  your answers. However a decision gets settled (inbox, RAID form, CLI), the
+  time is stamped (`answered_at`) so it reaches the asker; reopening clears it.
+- **`omabench skill install`** teaches Claude Code, Codex and other agents when
+  to ask, how to collect answers, and the task commands below. It never
+  overwrites a skill it did not write.
+- **Task commands:** `omabench task add|done|set`, `omabench tasks [project]
+  [--open] [--json]`, so agents can keep tasks current without the web UI.
+- **`omabench badge`** and **`omabench open --start --to inbox`**.
+- Schema v5 (additive): `raid.options`, `raid.asked_by`, `raid.answered_at`.
+- The RAID form can now set a decision to **decided**, which the dashboard
+  already counted as settled but the form could not choose.
+
+### Omarchy plugin
+
+The repository is now an Omarchy plugin (`tiedeyez.omabench`): `manifest.json`
+at the root and a bar widget that shows how many decisions are waiting on you,
+opens the inbox on click (starting the app if needed) and lists what is waiting
+on right-click. `bin/omabench` runs the app from wherever the checkout lives.
+
+### Security
+
+Found in a review before the first public release:
+
+- **Cross-site requests to the loopback server.** Any web page you had open
+  could send writes to `127.0.0.1:7790`, and a DNS-rebinding page could read it.
+  The server now answers only to its own `Host`, refuses writes whose `Origin`
+  or `Sec-Fetch-Site` says another site, requires `application/json` bodies, and
+  sends a Content-Security-Policy (own scripts only, hash-pinned boot script,
+  no framing), `nosniff` and `no-referrer`.
+- **Unbounded request bodies.** Bodies over 8 MiB are refused unread; a
+  malformed `Content-Length`, non-JSON or non-object body is a clean 4xx.
+- **Import trusted the file's keys as column names.** A crafted export could
+  put SQL into the `INSERT`'s column list. Import now keeps only the table's
+  real columns and rejects rows that are not objects.
+
 ### Dashboard
 
 The first tab of a project used to be eight counts. It is now the answer to

@@ -178,6 +178,7 @@ const HELP = [
   ["Enter · Space", "open the row"], ["n", "new item here"],
   ["l / → · Tab", "next tab"], ["h / ← · Shift-Tab", "previous tab"],
   ["1 – 9", "jump to a tab"], ["/", "search this list"],
+  ["i", "the inbox: decisions waiting on you"],
   ["Escape", "clear search · close · back to projects"], ["?", "this help"],
 ];
 function toggleHelp() {
@@ -213,6 +214,7 @@ addEventListener("keydown", (e) => {
     if (kb.activate && kb.items[kb.i]) { e.preventDefault(); kb.activate(kb.i, kb.items[kb.i]); }
     return;
   }
+  if (k === "i") { e.preventDefault(); location.hash = "#/inbox"; return; }
   if (k === "n" && kb.onNew) { e.preventDefault(); return kb.onNew(); }
   if (k === "/" && kb.onSearch) { e.preventDefault(); return kb.onSearch(); }
   if (kb.onTab && (k === "l" || k === "ArrowRight" || (k === "Tab" && !e.shiftKey))) {
@@ -232,7 +234,7 @@ const REQ_STATUS = ["proposed", "approved", "in_progress", "delivered", "verifie
 const STORY_STATUS = ["backlog", "ready", "in_progress", "review", "done"];
 const TEST_STATUS = ["draft", "ready", "passed", "failed", "blocked"];
 const RAID_KINDS = ["risk", "assumption", "issue", "decision"];
-const RAID_STATUS = ["open", "mitigating", "closed", "accepted"];
+const RAID_STATUS = ["open", "mitigating", "closed", "accepted", "decided"];
 const LEVELS = ["low", "medium", "high"];
 const ACTION_STATUS = ["open", "done", "dropped"];
 const MS_STATUS = ["planned", "at_risk", "hit", "missed"];
@@ -461,8 +463,10 @@ let space = "";
 async function viewProjects() {
   const [list, spaces] = await Promise.all([api("GET", "/api/projects"), api("GET", "/api/spaces")]);
   app.innerHTML = "";
-  app.append(h(`<div class="row between"><h1>Projects</h1><div class="row"><button id="ov">Overview</button><button id="imp">Import</button><button class="primary" id="np">New project</button></div></div>`));
+  app.append(h(`<div class="row between"><h1>Projects</h1><div class="row"><button id="inb">Inbox</button><button id="ov">Overview</button><button id="imp">Import</button><button class="primary" id="np">New project</button></div></div>`));
   $("#ov").onclick = () => { location.hash = "#/overview"; };
+  $("#inb").onclick = () => { location.hash = "#/inbox"; };
+  api("GET", "/api/badge").then(b => { if (b.asks) $("#inb").textContent = `Inbox (${b.asks})`; }).catch(() => {});
 
   const impFile = h(`<input type="file" accept=".json,application/json" hidden>`);
   app.append(impFile);
@@ -1081,6 +1085,54 @@ async function viewOverview() {
   setCursor([...tb.children], (i) => { location.hash = `#/p/${o.projects[i].id}`; });
 }
 
+// -- the asks inbox ------------------------------------------------------- //
+// Every open decision in every project, oldest first: the ones that have waited
+// longest lead. Agents file these with `omabench ask`; answering here is what
+// they collect with `omabench answers`. A choice button answers with that
+// option's words; the box takes anything else.
+function ageWords(iso) {
+  const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
+  return !isFinite(d) ? "" : d <= 0 ? "today" : d === 1 ? "1 day" : `${d} days`;
+}
+
+async function viewInbox() {
+  const [rows, done] = await Promise.all([api("GET", "/api/inbox"), api("GET", "/api/inbox/answered")]);
+  app.innerHTML = "";
+  app.append(h(`<div class="crumbs"><a href="#/">Projects</a> / inbox</div>`));
+  app.append(h(`<div class="row between"><h1>Inbox</h1></div>`));
+  app.append(h(`<p class="muted">${rows.length ? `${rows.length} decision${rows.length === 1 ? "" : "s"} waiting on you, longest-waiting first.` : "Nothing is waiting on you."} Agents file these with <span class="mono">omabench ask</span> and collect your answers on their next run.</p>`));
+  const list = h(`<div class="inbox"></div>`);
+  app.append(list);
+  for (const r of rows) {
+    const card = h(`<section class="ask" tabindex="-1">
+      <div class="ask-meta"><a href="#/p/${r.project_id}/raid">${esc(r.project_name)}</a> · ${esc(r.code)} · waiting ${esc(ageWords(r.created_at))}${r.asked_by ? ` · asked by <strong>${esc(r.asked_by)}</strong>` : ""}${r.due_date ? (r.due_date < new Date().toISOString().slice(0, 10) ? ` · <span class="ask-late">overdue, needed by ${esc(r.due_date)}</span>` : ` · needed by ${esc(r.due_date)}`) : ""}</div>
+      <h2 class="ask-q">${esc(r.summary)}</h2>
+      ${r.detail ? `<p class="ask-why">${esc(r.detail)}</p>` : ""}
+      <div class="row ask-opts">${r.options.map((o, i) => `<button type="button" data-o="${i}"${i === 0 ? ' class="primary"' : ""}>${esc(o)}</button>`).join("")}</div>
+      <form class="ask-free row"><input name="r" placeholder="${r.options.length ? "Or answer in your own words" : "Your answer"}" aria-label="Answer to ${esc(r.code)}"><button type="submit">Answer</button><button type="button" class="ghost ask-drop">Drop</button></form>
+    </section>`);
+    const send = async (response, status = "decided") => {
+      card.querySelectorAll("button,input").forEach(x => x.disabled = true);
+      try {
+        await api("POST", `/api/inbox/${r.id}/answer`, { response, status });
+        toast(status === "decided" ? `${r.code} answered` : `${r.code} dropped`, "ok");
+        viewInbox().catch(showErr);
+      } catch (e) { card.querySelectorAll("button,input").forEach(x => x.disabled = false); toast(e.message, "danger"); }
+    };
+    card.querySelectorAll("[data-o]").forEach(b => b.onclick = () => send(r.options[+b.dataset.o]));
+    card.querySelector("form").onsubmit = (e) => { e.preventDefault(); const v = e.target.r.value.trim(); if (v) send(v); else e.target.r.focus(); };
+    card.querySelector(".ask-drop").onclick = () => send("", "closed");
+    list.append(card);
+  }
+  if (done.length) {
+    app.append(h(`<h2 class="ask-done-h">Recently answered</h2>`));
+    const tbl = h(`<table class="list"><thead><tr><th>Project</th><th>Question</th><th>Answer</th><th>Asked by</th><th>When</th></tr></thead><tbody></tbody></table>`);
+    for (const r of done.slice(0, 15)) tbl.querySelector("tbody").append(h(`<tr><td>${esc(r.project_name)}</td><td>${esc(r.summary)}</td><td>${r.status === "closed" ? '<span class="muted">dropped</span>' : esc(r.response)}</td><td>${esc(r.asked_by || "—")}</td><td class="mono">${esc(new Date(r.answered_at).toLocaleDateString("en-CA"))}</td></tr>`));
+    const wrap = h(`<div class="scroll-x"></div>`); wrap.append(tbl); app.append(wrap);
+  }
+  setCursor([...list.children], (i, el) => { (el.querySelector("[data-o]") || el.querySelector("input")).focus(); });
+}
+
 // -- inline cell editing --------------------------------------------------- //
 // Smartsheet's central idea is that the grid IS the editor. A modal per row is
 // fine for authoring a requirement and punishing for walking fifty of them and
@@ -1642,6 +1694,7 @@ function route() {
   takeHashFilters();
   const m = (location.hash || "#/").slice(1).split("/").filter(Boolean);
   if (m[0] === "overview") return viewOverview().catch(showErr);
+  if (m[0] === "inbox") return viewInbox().catch(showErr);
   if (m[0] === "p" && m[1]) return viewProject(m[1], m[2], m[3]).catch(showErr);
   if (m[0] === "s" && m[1]) return viewSpaceDigest(m[1]).catch(showErr);
   return viewProjects().catch(showErr);

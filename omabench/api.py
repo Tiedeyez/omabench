@@ -49,7 +49,7 @@ RESOURCES: dict[str, tuple[str, tuple[str, ...], str | None, str | None]] = {
                    "TC", None),
     "raid": ("raid",
              ("project_id", "kind", "summary", "detail", "owner", "probability",
-              "impact", "status", "response", "due_date"),
+              "impact", "status", "response", "due_date", "options", "asked_by"),
              None, "kind"),  # prefix derived from kind, see _raid_prefix
     "milestones": ("milestone",
                    ("project_id", "name", "due_date", "status"), None, None),
@@ -113,6 +113,15 @@ def _route(method, path, query, body, conn):
             raise ApiError(405, method)
         return 200, dashboard.overview(conn, query.get("space") or None,
                                        query.get("today"))
+
+    # -- the asks inbox --------------------------------------------------- #
+    # `/api/inbox`                  decisions waiting on you, every project
+    # `/api/inbox/answered`         answered asks, for the asker to collect
+    # `/api/inbox/<id>/answer`      POST {response}: decide it
+    # `/api/badge`                  two numbers for a bar widget
+    if path.startswith("/api/inbox") or path == "/api/badge":
+        from . import inbox
+        return inbox.route(method, path, query, body or {}, conn)
 
     # -- spaces ---------------------------------------------------------- #
     # `/api/spaces`                 what spaces exist
@@ -243,6 +252,15 @@ def _update(conn, table, cols, rid, body):
     before = _get(conn, table, rid)
     sets = ", ".join(f"{k} = ?" for k in data)
     conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", list(data.values()) + [rid])
+    if table == "raid" and before.get("kind") == "decision" and "status" in data:
+        # However a decision gets settled (the inbox, the RAID form, an import),
+        # stamp when, so whoever asked can collect the answer; reopening clears it.
+        from .inbox import OPEN
+        was, now = before.get("status") in OPEN, data["status"] in OPEN
+        if was and not now:
+            conn.execute("UPDATE raid SET answered_at = ? WHERE id = ?", (db.now_iso(), rid))
+        elif now and not was:
+            conn.execute("UPDATE raid SET answered_at = NULL WHERE id = ?", (rid,))
     row = _get(conn, table, rid)
     _log(conn, table, "changed", row, before)
     return row
@@ -338,9 +356,17 @@ def import_project(conn, bundle: dict) -> dict:
     pid = proj["id"]
 
     idmap: dict[str, dict[int, int]] = {t: {} for t in _OWNED}
+    rows_in = bundle.get("rows") or {}
+    if not isinstance(rows_in, dict):
+        raise ApiError(422, "export rows must be an object")
     for table in _OWNED:
-        for row in bundle.get("rows", {}).get(table, []):
-            row = dict(row)
+        # A bundle is a file someone handed you. Its keys become column names
+        # in the INSERT below, so only the table's real columns are let through.
+        real = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for row in rows_in.get(table) or []:
+            if not isinstance(row, dict):
+                raise ApiError(422, f"{table}: every row must be an object")
+            row = {k: v for k, v in row.items() if k in real}
             old = row.pop("id", None)
             row["project_id"] = pid
             if table == "task" and row.get("milestone_id"):
